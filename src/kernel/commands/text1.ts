@@ -11,13 +11,25 @@ function numberFlag(args: string[], flag: string, fallback: number): number {
 /** -n 10 のような「フラグ + 値」の次に来る値を除いた、最初の非フラグ引数 */
 function findFileArg(args: string[]): string | undefined {
   for (let i = 0; i < args.length; i += 1) {
-    if (args[i].startsWith('-')) {
-      i += 1 // フラグの値をスキップする（-n 10 の 10 など）
+    if (args[i] === '-n') {
+      i += 1 // -n の値をスキップする
       continue
     }
+    if (args[i].startsWith('-')) continue // 値を取らない（または未対応の）フラグ
     return args[i]
   }
   return undefined
+}
+
+/**
+ * 破滅的バックトラッキング（ReDoS）を起こしやすい典型的な形
+ * （ネストした量指定子: `(x+)+` `(x*)+` `(x+)*` `(x*)*` 等）を検出する。
+ * 完全な防御ではないが、このゲームはブラウザのメインスレッドで動く
+ * 前提なので、プレイヤーが不用意に打ち込んだパターンでタブごと
+ * フリーズする典型的なケースは防いでおく。
+ */
+function looksCatastrophic(pattern: string): boolean {
+  return /\([^()]*[+*][^()]*\)[+*]/.test(pattern)
 }
 
 export const grep: CommandFn = (state, args, stdin) => {
@@ -25,6 +37,10 @@ export const grep: CommandFn = (state, args, stdin) => {
   const positional = args.filter((a) => !a.startsWith('-'))
   const [pattern, path] = positional
   if (pattern === undefined) return { state, result: fail('grep: パターンを指定すること') }
+
+  if (looksCatastrophic(pattern)) {
+    return { state, result: fail(`grep: 実行に時間がかかりすぎる可能性がある正規表現: ${pattern}`) }
+  }
 
   let regex: RegExp
   try {

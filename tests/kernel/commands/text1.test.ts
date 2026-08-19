@@ -30,6 +30,17 @@ describe('grep', () => {
     const { result } = grep(stateWith(), ['zzz'], 'foo\n')
     expect(result.exitCode).not.toBe(0)
   })
+
+  it('破滅的バックトラッキングを起こしうるパターンは実行せずエラーを返す', () => {
+    const { result } = grep(stateWith(), ['(a+)+b'], `${'a'.repeat(30)}c\n`)
+    expect(result.exitCode).not.toBe(0)
+    expect(result.stderr.length).toBeGreaterThan(0)
+  })
+
+  it('ネストしていない通常のパターンは誤検知しない', () => {
+    const { result } = grep(stateWith(), ['a+b+'], 'aabb\n')
+    expect(result.stdout).toBe('aabb\n')
+  })
 })
 
 describe('wc', () => {
@@ -62,6 +73,12 @@ describe('head / tail', () => {
   it('tail -n は末尾から数える', () => {
     const { result } = tail(stateWith(), ['-n', '2'], content)
     expect(result.stdout).toBe('line4\nline5\n')
+  })
+
+  it('未対応のフラグの直後に来るファイル引数を値として飲み込まない', () => {
+    const state = stateWith([{ path: '/a.txt', type: 'file', uid: 1000, gid: 1000, mode: 0o644, content: content }])
+    const { result } = head(state, ['-x', '/a.txt'], 'STDIN_CONTENT\n')
+    expect(result.stdout).toBe(content)
   })
 })
 
