@@ -3880,9 +3880,10 @@ import type { KernelState } from '../../../src/kernel/types'
 
 const alice = { name: 'alice', uid: 1000, gid: 1000, groups: [1000, 2000] }
 const bob = { name: 'bob', uid: 1001, gid: 1001, groups: [1001] }
+const root = { name: 'root', uid: 0, gid: 0, groups: [0] }
 
 function stateWith(entries: Parameters<typeof buildFileSystem>[0], currentUser = alice): KernelState {
-  return { fs: buildFileSystem(entries), cwd: '/', users: [alice, bob], currentUser: currentUser.uid, umask: 0o022 }
+  return { fs: buildFileSystem(entries), cwd: '/', users: [root, alice, bob], currentUser: currentUser.uid, umask: 0o022 }
 }
 
 describe('chmod', () => {
@@ -3918,10 +3919,20 @@ describe('chmod', () => {
 })
 
 describe('chown / chgrp', () => {
-  it('chown はユーザー名を uid に解決する', () => {
-    const state0 = stateWith([{ path: '/a.txt', type: 'file', uid: 1000, gid: 1000, mode: 0o644 }])
+  // chown は syscall.ts の changeOwner（Task 4）により root（uid 0）以外は
+  // 常に EACCES で拒否される（design 3.2 節の「chown は root のみ」規則）。
+  // ユーザー名解決そのものが機能することを確認するには root として
+  // 実行する必要がある。
+  it('chown はユーザー名を uid に解決する（root が実行した場合）', () => {
+    const state0 = stateWith([{ path: '/a.txt', type: 'file', uid: 1000, gid: 1000, mode: 0o644 }], root)
     const { state } = chown(state0, ['bob', '/a.txt'], '')
     expect(statPath(state, '/a.txt').uid).toBe(1001)
+  })
+
+  it('chown は root 以外だと拒否される', () => {
+    const state0 = stateWith([{ path: '/a.txt', type: 'file', uid: 1000, gid: 1000, mode: 0o644 }])
+    const { result } = chown(state0, ['bob', '/a.txt'], '')
+    expect(result.exitCode).not.toBe(0)
   })
 
   it('chgrp は数値の gid をそのまま使う', () => {
@@ -3940,6 +3951,12 @@ describe('umask', () => {
   it('引数があれば値を更新する', () => {
     const { state } = umask(stateWith([]), ['077'], '')
     expect(state.umask).toBe(0o077)
+  })
+
+  it('8進数として無効な桁を含む値は静かに解釈せずエラーにする', () => {
+    const { state, result } = umask(stateWith([]), ['089'], '')
+    expect(result.exitCode).not.toBe(0)
+    expect(state.umask).toBe(0o022)
   })
 })
 
@@ -4071,9 +4088,13 @@ export const umask: CommandFn = (state, args) => {
   if (spec === undefined) {
     return { state, result: { stdout: linesOutput([state.umask.toString(8).padStart(4, '0')]), stderr: '', exitCode: 0 } }
   }
-  const value = parseInt(spec, 8)
-  if (!Number.isFinite(value)) return { state, result: fail(`umask: ${spec}: 不正な値`) }
-  return { state: { ...state, umask: value }, result: { stdout: '', stderr: '', exitCode: 0 } }
+  // parseInt(spec, 8) は 8 進数として無効な桁（8, 9）が混ざっていても、
+  // そこで読み取りを止めて手前までを解釈してしまう（例: parseInt('089', 8)
+  // は 0 を返す）。chmod の parseOctalMode と同様、事前に桁を検証してから
+  // parseInt する。検証しないと `umask 089` のような入力が静かに
+  // `umask 0`（最も緩い設定）として解釈されてしまう。
+  if (!/^[0-7]{1,4}$/.test(spec)) return { state, result: fail(`umask: ${spec}: 不正な値`) }
+  return { state: { ...state, umask: parseInt(spec, 8) }, result: { stdout: '', stderr: '', exitCode: 0 } }
 }
 
 export const stat: CommandFn = (state, args) => {
