@@ -2348,6 +2348,14 @@ describe('execLine: リダイレクト', () => {
     const content = [...state2.fs.inodes.values()].find((e) => e.type === 'file')?.content
     expect(content).toBe('ab')
   })
+
+  it('リダイレクト先が既存のディレクトリなら例外を投げずエラーを返す', () => {
+    const shell = createShell({ echo })
+    const state = stateWith([{ path: '/sub', type: 'dir', uid: 1000, gid: 1000, mode: 0o755 }])
+    const { result } = execLine(shell, state, 'echo hi > sub')
+    expect(result.exitCode).not.toBe(0)
+    expect(result.stderr.length).toBeGreaterThan(0)
+  })
 })
 
 describe('execLine: glob 展開', () => {
@@ -2407,6 +2415,7 @@ import { globToRegExp } from './glob'
 import { ParseError, parsePipeline } from './parser'
 import { writeFile, listDir } from './syscall'
 import type { CommandFn, CommandResult, KernelState } from './types'
+import { SyscallError } from './types'
 import { normalizePath } from './vfs'
 
 export type Shell = { commands: Record<string, CommandFn> }
@@ -2473,8 +2482,17 @@ export function execLine(
     stdin = result.stdout
 
     if (cmd.redirect !== null) {
-      currentState = writeFile(currentState, cmd.redirect.path, result.stdout, cmd.redirect.kind)
-      lastResult = { ...result, stdout: '' }
+      // writeFile はリダイレクト先がディレクトリだったり書き込み権限が無ければ
+      // SyscallError を投げる。execLine は parsePipeline の ParseError と同様、
+      // 例外を投げず必ず { state, result } を返す契約なので、ここも握りつぶして
+      // CommandResult 化する（UI 層・game 層がこの契約に依存する）。
+      try {
+        currentState = writeFile(currentState, cmd.redirect.path, result.stdout, cmd.redirect.kind)
+        lastResult = { ...result, stdout: '' }
+      } catch (e) {
+        const message = e instanceof SyscallError ? e.message : String(e)
+        lastResult = { stdout: '', stderr: message, exitCode: 1 }
+      }
     }
   }
 
