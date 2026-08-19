@@ -113,8 +113,20 @@ function checkPermission(
     }
     if (perm === 'write') {
       const entry = statPath(asUser, path, { followSymlink: true })
-      if (entry.type === 'dir') createFile(asUser, `${path}/.__ability_probe__`)
-      else writeFile(asUser, path, entry.content ?? '', 'overwrite')
+      if (entry.type === 'dir') {
+        // 固定名だと、そのディレクトリに偶然（あるいはステージ作成者が
+        // initialFs で）同名のファイルが既に存在した場合、createFile は
+        // 既存パスへの書き込みを権限チェック無しで成功扱いにする
+        // （Task 4 で確定した「既存パスなら state を変えず成功する」仕様）
+        // ため、実際の書き込み権限に関わらず常に「書き込み可能」と
+        // 誤判定してしまう。この検査結果は使い捨てで、生成した名前が
+        // 実際にファイルとして残ることも無い（asUser への変更は全て
+        // 破棄される）ため、都度衝突しない名前を作ることで根本的に防ぐ。
+        const probeName = `.__ability_probe_${Date.now()}_${Math.random().toString(36).slice(2)}__`
+        createFile(asUser, `${path}/${probeName}`)
+      } else {
+        writeFile(asUser, path, entry.content ?? '', 'overwrite')
+      }
       return true
     }
     if (perm === 'execute') return checkExecutable(asUser, path)

@@ -145,6 +145,27 @@ describe('runLine: ability ゴール（実際に syscall を試す）', () => {
     expect(session.status).toBe('playing')
   })
 
+  it('検査対象ディレクトリに固定名の同名ファイルが既にあっても write 検査を誤魔化されない', () => {
+    const initialFs = [
+      { path: '/locked', type: 'dir' as const, uid: 1000, gid: 1000, mode: 0o555 }, // bob には w が無い
+      {
+        path: '/locked/.__ability_probe__',
+        type: 'file' as const,
+        uid: 1000,
+        gid: 1000,
+        mode: 0o644,
+      },
+    ]
+    const s = stage({
+      allowedCommands: ['ls'],
+      initialFs,
+      goal: { type: 'ability', checks: [{ user: 'bob', path: '/locked', can: [], cannot: ['write'] }] },
+      solution: 'ls /',
+    })
+    const session = runLine(startSession(s), 'ls /')
+    expect(session.status).toBe('cleared')
+  })
+
   it('ability の検査はセッションの実 state を変えない（chmod を検査に使っても副作用が残らない）', () => {
     const initialFs = [{ path: '/a.txt', type: 'file' as const, uid: 1000, gid: 1000, mode: 0o600 }]
     const s = stage({
