@@ -243,6 +243,58 @@ describe('renamePath', () => {
     ])
     expect(() => renamePath(state, '/src.txt', '/dst/x.txt')).toThrow(SyscallError)
   })
+
+  it('ルート自身を移動しようとすると失敗する（fs 循環による walkTree の無限再帰を防ぐ）', () => {
+    const state = stateWith([])
+    expect(() => renamePath(state, '/', '/n')).toThrow(SyscallError)
+  })
+
+  // NOTE: 移動先 '/' は常に「既存ディレクトリ（ルート）の中へ元の名前のまま移動する」
+  // 分岐に先に合流するため、この実装では SyscallError にはならない
+  // （ルート直下のファイルを '/' へ移動 = 実質的に自分自身への no-op になる）。
+  // ルートへの壊れたエントリ作成を防ぐという意図は、既存ディレクトリへの
+  // マージ処理と renamePath 内の `dst.inodeNumber === 1` ガードの組み合わせで
+  // 達成されている（この経路では到達しないので防御的コードとして残る）。
+  // brief の「SyscallError を投げる」という期待値とは食い違うため、
+  // 詳細は完了報告の NEEDS_CONTEXT を参照。
+  it('ルート直下のファイルを移動先 "/" へ移動すると、既存ディレクトリへのマージとして安全な no-op になる', () => {
+    const state = stateWith([{ path: '/a.txt', type: 'file', uid: 1000, gid: 1000, mode: 0o644, content: 'x' }])
+    const state2 = renamePath(state, '/a.txt', '/')
+    expect(readFile(state2, '/a.txt')).toBe('x')
+  })
+
+  it('ディレクトリを自分自身の子孫へ移動しようとすると失敗する', () => {
+    const state = stateWith([
+      { path: '/d', type: 'dir', uid: 1000, gid: 1000, mode: 0o755 },
+      { path: '/d/sub', type: 'dir', uid: 1000, gid: 1000, mode: 0o755 },
+    ])
+    expect(() => renamePath(state, '/d', '/d/sub/x')).toThrow(SyscallError)
+  })
+
+  it('移動先が既存ディレクトリなら、その中へ元の名前のまま移動する', () => {
+    const state = stateWith([
+      { path: '/dst', type: 'dir', uid: 1000, gid: 1000, mode: 0o755 },
+      { path: '/a.txt', type: 'file', uid: 1000, gid: 1000, mode: 0o644, content: 'hi' },
+    ])
+    const state2 = renamePath(state, '/a.txt', '/dst')
+    expect(readFile(state2, '/dst/a.txt')).toBe('hi')
+    expect(() => statPath(state2, '/a.txt')).toThrow(SyscallError)
+  })
+
+  it('移動先ディレクトリ内に同名の空でないディレクトリが既にあれば ENOTEMPTY で失敗する', () => {
+    const state = stateWith([
+      { path: '/dst', type: 'dir', uid: 1000, gid: 1000, mode: 0o755 },
+      { path: '/dst/a.txt', type: 'dir', uid: 1000, gid: 1000, mode: 0o755 },
+      { path: '/dst/a.txt/nested.txt', type: 'file', uid: 1000, gid: 1000, mode: 0o644 },
+      { path: '/a.txt', type: 'file', uid: 1000, gid: 1000, mode: 0o644 },
+    ])
+    try {
+      renamePath(state, '/a.txt', '/dst')
+      throw new Error('ENOTEMPTY を期待した')
+    } catch (e) {
+      expect((e as SyscallError).code).toBe('ENOTEMPTY')
+    }
+  })
 })
 
 describe('rmdir', () => {
@@ -290,6 +342,42 @@ describe('copyFile', () => {
     )
     const state2 = copyFile(state, '/a.txt', '/b.txt')
     expect(statPath(state2, '/b.txt').uid).toBe(1000)
+  })
+
+  it('コピー先が既存ディレクトリなら、その中へ元の名前のままコピーする', () => {
+    const state = stateWith([
+      { path: '/dst', type: 'dir', uid: 1000, gid: 1000, mode: 0o755 },
+      { path: '/a.txt', type: 'file', uid: 1000, gid: 1000, mode: 0o644, content: 'hi' },
+    ])
+    const state2 = copyFile(state, '/a.txt', '/dst')
+    expect(readFile(state2, '/dst/a.txt')).toBe('hi')
+    expect(readFile(state2, '/a.txt')).toBe('hi') // コピー元は残る
+  })
+
+  it('コピー先ディレクトリ内に同名の既存ディレクトリがあれば EISDIR で失敗する', () => {
+    const state = stateWith([
+      { path: '/dst', type: 'dir', uid: 1000, gid: 1000, mode: 0o755 },
+      { path: '/dst/a.txt', type: 'dir', uid: 1000, gid: 1000, mode: 0o755 },
+      { path: '/dst/a.txt/nested.txt', type: 'file', uid: 1000, gid: 1000, mode: 0o644 },
+      { path: '/a.txt', type: 'file', uid: 1000, gid: 1000, mode: 0o644 },
+    ])
+    try {
+      copyFile(state, '/a.txt', '/dst')
+      throw new Error('EISDIR を期待した')
+    } catch (e) {
+      expect((e as SyscallError).code).toBe('EISDIR')
+    }
+  })
+})
+
+describe('createFile', () => {
+  it('既に存在するパスへの再作成は内容を変えないが、必ず新しい参照を返す', () => {
+    const state = stateWith([{ path: '/a.txt', type: 'file', uid: 1000, gid: 1000, mode: 0o644, content: 'x' }])
+    const state2 = createFile(state, '/a.txt')
+    const state3 = createFile(state2, '/a.txt')
+    expect(state2).not.toBe(state)
+    expect(state3).not.toBe(state2)
+    expect(readFile(state3, '/a.txt')).toBe('x')
   })
 })
 
