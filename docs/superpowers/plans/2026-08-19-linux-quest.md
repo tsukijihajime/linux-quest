@@ -218,7 +218,7 @@ export type Permission = 'read' | 'write' | 'execute' | 'delete'
 
 export class SyscallError extends Error {
   constructor(
-    public code: 'ENOENT' | 'EACCES' | 'EEXIST' | 'ENOTDIR' | 'EISDIR' | 'ELOOP' | 'ENOTEMPTY',
+    public code: 'ENOENT' | 'EACCES' | 'EEXIST' | 'ENOTDIR' | 'EISDIR' | 'ELOOP' | 'ENOTEMPTY' | 'EINVAL',
     message: string,
   ) {
     super(message)
@@ -1409,7 +1409,7 @@ Expected: FAIL — `Failed to resolve import "../../src/kernel/syscall"`
 
 ```ts
 import { canDeleteEntry, canExecute, canRead, canWrite } from './perm'
-import type { KernelState, Mode, Uid, User, WalkEntry } from './types'
+import type { FileSystem, KernelState, Mode, Uid, User, WalkEntry } from './types'
 import { SyscallError } from './types'
 import { basename, createInode, dirname, getInode, linkChild, lookupChild, normalizePath, unlinkChild, updateInode } from './vfs'
 
@@ -1535,7 +1535,10 @@ export function writeFile(
 
 export function createFile(state: KernelState, path: string): KernelState {
   const resolved = resolvePath(state, path, { followSymlink: true })
-  if (resolved.inodeNumber !== -1) return state
+  // 既に存在する場合は内容を変えないが、必ず新しい参照を返す
+  // （入力の state をそのまま返すと呼び出し側が「変更なし」と参照比較で
+  // 誤判定しうるため。純粋関数は常に新しいオブジェクトを返す規約）
+  if (resolved.inodeNumber !== -1) return { ...state }
   const user = currentUserOf(state)
   const parentInode = getInode(state.fs, resolved.parentInodeNumber)
   if (!canWrite(user, parentInode)) throw new SyscallError('EACCES', `${path}: 作成できない`)
@@ -1581,6 +1584,7 @@ export function removeFile(state: KernelState, path: string): KernelState {
 export function removeDir(state: KernelState, path: string): KernelState {
   const resolved = resolvePath(state, path, { followSymlink: false })
   if (resolved.inodeNumber === -1) throw new SyscallError('ENOENT', `${path}: そのようなディレクトリはない`)
+  if (resolved.inodeNumber === 1) throw new SyscallError('EACCES', 'ルートは削除できない')
   const targetInode = getInode(state.fs, resolved.inodeNumber)
   if (targetInode.type !== 'dir') throw new SyscallError('ENOTDIR', `${path} はディレクトリではない`)
   if ((targetInode.children?.size ?? 0) > 0) throw new SyscallError('ENOTEMPTY', `${path} は空でない`)
@@ -1591,17 +1595,98 @@ export function removeDir(state: KernelState, path: string): KernelState {
   return { ...state, fs }
 }
 
+/**
+ * ancestorInodeNumber 自身、またはその配下（子・孫…）に candidateInodeNumber が
+ * 含まれるかを判定する。renamePath の「移動元を移動先の祖先にできない」ガードで使う。
+ *
+ * これを「正規化した絶対パス文字列の前方一致」で行うと、シンボリックリンク経由の
+ * 別名パスで抜け穴ができる。例えば `/L1 -> /` のとき、`/L1/a` は文字列上
+ * `/a` の祖先関係が見えないが、実体の inode は `/a` と同じであり、
+ * `renamePath('/L1/a', '/a/b')` は実質「`/a` を `/a/b` の下へ移動」という
+ * 自己再帰的な移動になり、サブツリー全体がルートから切り離されて消失する
+ * （ファズテストで実際に確認された）。inode 番号は経由したパス文字列に
+ * 依存しない canonical な識別子なので、この抜け穴が生じない。
+ */
+function isDescendantInode(fs: FileSystem, ancestorInodeNumber: number, candidateInodeNumber: number): boolean {
+  if (ancestorInodeNumber === candidateInodeNumber) return true
+  const inode = getInode(fs, ancestorInodeNumber)
+  if (inode.type !== 'dir' || inode.children === undefined) return false
+  for (const childNumber of inode.children.values()) {
+    if (isDescendantInode(fs, childNumber, candidateInodeNumber)) return true
+  }
+  return false
+}
+
+/**
+ * mv/cp の宛先が「シンボリックリンク越しも含めて既存ディレクトリか」を判定する。
+ * 壊れたシンボリックリンク（`symLink` は作成時にリンク先の存在を検証しないため
+ * 作れてしまう）や循環したシンボリックリンクを `followSymlink: true` で解決
+ * しようとすると `resolvePath` は ENOENT/ELOOP を投げるが、mv/cp の視点では
+ * それは単に「既存ディレクトリではない（＝リンク自体を置き換える通常の
+ * 移動/コピー先として扱ってよい）」というだけなので、ここで例外を握りつぶす。
+ */
+function isExistingDir(state: KernelState, path: string): boolean {
+  try {
+    const probe = resolvePath(state, path, { followSymlink: true })
+    return probe.inodeNumber !== -1 && getInode(state.fs, probe.inodeNumber).type === 'dir'
+  } catch {
+    return false
+  }
+}
+
+/**
+ * mv 相当。移動先がシンボリックリンク越しも含めて既存ディレクトリの場合は
+ * 「その中へ元の名前のまま移動する」（実 mv の挙動: `mv file dir/` は
+ * `dir/file` になる。ディレクトリを別ディレクトリで上書きするのではない）。
+ * この「宛先がディレクトリか」の判定はシンボリックリンクを辿って行う
+ * （実 mv も `mv file symlink-to-dir` を「symlink の指す先の中へ移動」として扱う）。
+ * ただし最終的な移動先そのもの（衝突チェック対象）はシンボリックリンクを
+ * 辿らずに解決する — 既存のシンボリックリンクへ `mv` した場合、リンク先ではなく
+ * リンク自体を置き換えるのが実 mv の挙動のため。
+ *
+ * ルート自体を移動元にすることは禁止する。過去に `resolvePath('/')` が
+ * `{inodeNumber:1, parentInodeNumber:1, name:''}` を返すよう修正された結果、
+ * ガード無しでは `renamePath('/', '/n')` が「ルートを自分自身の子として
+ * unlink→link」してしまい、fs に循環構造ができて walkTree が
+ * スタックオーバーフローする。
+ *
+ * 移動元が移動先の祖先になる場合（例: `/d` を `/d/sub` の下へ）は
+ * `isDescendantInode` で拒否する。移動先が移動元と同一の inode に解決される
+ * 場合（同一パス、またはハードリンクで同じ実体を指す別名）は POSIX の
+ * rename(2) と同様に何もしない（無変更で返す）。
+ */
 export function renamePath(state: KernelState, oldPath: string, newPath: string): KernelState {
   const src = resolvePath(state, oldPath, { followSymlink: false })
   if (src.inodeNumber === -1) throw new SyscallError('ENOENT', `${oldPath}: そのようなファイルはない`)
+  if (src.inodeNumber === 1) throw new SyscallError('EACCES', 'ルートは移動できない')
+
   const user = currentUserOf(state)
   const srcDirInode = getInode(state.fs, src.parentInodeNumber)
   const srcInode = getInode(state.fs, src.inodeNumber)
   if (!canDeleteWithSticky(user, srcDirInode, srcInode)) throw new SyscallError('EACCES', `${oldPath}: 移動できない`)
 
-  const dst = resolvePath(state, newPath, { followSymlink: false })
+  // 移動先がシンボリックリンク越しも含めて既存ディレクトリなら、その中へ同じ名前で移動する
+  let effectiveNewPath = newPath
+  if (isExistingDir(state, newPath)) {
+    effectiveNewPath = `${normalizePath(state.cwd, newPath)}/${src.name}`
+  }
+
+  const dst = resolvePath(state, effectiveNewPath, { followSymlink: false })
+
+  if (isDescendantInode(state.fs, src.inodeNumber, dst.parentInodeNumber)) {
+    throw new SyscallError('EACCES', `${newPath}: 自分自身の中には移動できない`)
+  }
+  if (dst.inodeNumber === src.inodeNumber) return { ...state }
+
   const dstDirInode = getInode(state.fs, dst.parentInodeNumber)
   if (!canWrite(user, dstDirInode)) throw new SyscallError('EACCES', `${newPath}: 作成できない`)
+
+  if (dst.inodeNumber !== -1) {
+    const existingInode = getInode(state.fs, dst.inodeNumber)
+    if (existingInode.type === 'dir' && (existingInode.children?.size ?? 0) > 0) {
+      throw new SyscallError('ENOTEMPTY', `${newPath} は空でない`)
+    }
+  }
 
   let fs = state.fs
   if (dst.inodeNumber !== -1) fs = unlinkChild(fs, dst.parentInodeNumber, dst.name)
@@ -1615,6 +1700,15 @@ export function renamePath(state: KernelState, oldPath: string, newPath: string)
  * mode は umask を適用せず、コピー元の mode をそのまま引き継ぐ
  * （実 Unix の cp と同じ挙動。新規作成一般の umask 規則とは別扱いになる点に注意）。
  * 所有者はコピーを実行した現在のユーザーになる。
+ *
+ * 移動先がシンボリックリンク越しも含めて既存ディレクトリの場合は renamePath と
+ * 同様、その中へ元の名前でコピーする（`cp file dir/` → `dir/file`）。
+ * コピー先が（合成後も含めて）既存のディレクトリになる場合は EISDIR で拒否し、
+ * 無条件 unlink による中身破壊を防ぐ。コピー元とコピー先が同一の inode に
+ * 解決される場合（自分自身へのコピー）は実 cp と同様にエラーにする。
+ * copyFile は常に新しい inode を作るだけで既存の inode を書き換えないため、
+ * renamePath と違いディレクトリを自身の子孫へ「コピー」して破壊する経路は
+ * 存在しない（そもそも srcInode.type === 'dir' は EISDIR で拒否済み）。
  */
 export function copyFile(state: KernelState, srcPath: string, dstPath: string): KernelState {
   const src = resolvePath(state, srcPath, { followSymlink: true })
@@ -1624,9 +1718,34 @@ export function copyFile(state: KernelState, srcPath: string, dstPath: string): 
   const user = currentUserOf(state)
   if (!canRead(user, srcInode)) throw new SyscallError('EACCES', `${srcPath}: 読み取り権限が無い`)
 
-  const dst = resolvePath(state, dstPath, { followSymlink: true })
+  let effectiveDstPath = dstPath
+  if (isExistingDir(state, dstPath)) {
+    effectiveDstPath = `${normalizePath(state.cwd, dstPath)}/${src.name}`
+  }
+
+  // followSymlink:true で inodeNumber を解決するのは、直後の自己コピー判定
+  // （symlink 経由で自分自身を指している場合の EINVAL）と、symlink がディレクトリを
+  // 指している場合の EISDIR 判定のためだけである。parentInodeNumber/name は
+  // 常にこのパスの最終セグメント（symlink 自身の位置）を指すため、実際の
+  // unlink/link は常にリンク自体を置き換える対象になる（リンク先には書き込まない）。
+  // 壊れた/循環したリンクで resolvePath が例外を投げる場合は、isExistingDir と
+  // 同じ理由でリンク自体を置き換える通常のコピー先として扱う
+  let dst: ResolvedPath
+  try {
+    dst = resolvePath(state, effectiveDstPath, { followSymlink: true })
+  } catch {
+    dst = resolvePath(state, effectiveDstPath, { followSymlink: false })
+  }
+
+  if (dst.inodeNumber === src.inodeNumber) {
+    throw new SyscallError('EINVAL', `${effectiveDstPath} と ${srcPath} は同一のファイルである`)
+  }
   const dstDirInode = getInode(state.fs, dst.parentInodeNumber)
-  if (!canWrite(user, dstDirInode)) throw new SyscallError('EACCES', `${dstPath}: 作成できない`)
+  if (!canWrite(user, dstDirInode)) throw new SyscallError('EACCES', `${effectiveDstPath}: 作成できない`)
+
+  if (dst.inodeNumber !== -1 && getInode(state.fs, dst.inodeNumber).type === 'dir') {
+    throw new SyscallError('EISDIR', `${effectiveDstPath} はディレクトリである`)
+  }
 
   const created = createInode(state.fs, {
     type: 'file',
