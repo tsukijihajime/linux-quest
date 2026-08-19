@@ -3226,6 +3226,17 @@ describe('grep', () => {
     const { result } = grep(stateWith(), ['zzz'], 'foo\n')
     expect(result.exitCode).not.toBe(0)
   })
+
+  it('破滅的バックトラッキングを起こしうるパターンは実行せずエラーを返す', () => {
+    const { result } = grep(stateWith(), ['(a+)+b'], `${'a'.repeat(30)}c\n`)
+    expect(result.exitCode).not.toBe(0)
+    expect(result.stderr.length).toBeGreaterThan(0)
+  })
+
+  it('ネストしていない通常のパターンは誤検知しない', () => {
+    const { result } = grep(stateWith(), ['a+b+'], 'aabb\n')
+    expect(result.stdout).toBe('aabb\n')
+  })
 })
 
 describe('wc', () => {
@@ -3258,6 +3269,12 @@ describe('head / tail', () => {
   it('tail -n は末尾から数える', () => {
     const { result } = tail(stateWith(), ['-n', '2'], content)
     expect(result.stdout).toBe('line4\nline5\n')
+  })
+
+  it('未対応のフラグの直後に来るファイル引数を値として飲み込まない', () => {
+    const state = stateWith([{ path: '/a.txt', type: 'file', uid: 1000, gid: 1000, mode: 0o644, content: content }])
+    const { result } = head(state, ['-x', '/a.txt'], 'STDIN_CONTENT\n')
+    expect(result.stdout).toBe(content)
   })
 })
 
@@ -3314,16 +3331,35 @@ function numberFlag(args: string[], flag: string, fallback: number): number {
   return Number.isFinite(n) ? n : fallback
 }
 
-/** -n 10 のような「フラグ + 値」の次に来る値を除いた、最初の非フラグ引数 */
+/**
+ * head/tail が値を取るフラグは -n だけである。「`-` で始まる引数は
+ * 無条件に次を値として消費する」という書き方だと、対応していないフラグ
+ * （例: `-x`）が来た場合にも次の引数（本来のファイルパス）を誤って
+ * 値として飲み込んでしまう（Task 8 の mkdir/touch 等で見つかったのと
+ * 同種の「未対応フラグの誤認識」バグ）。値を取るフラグを `-n` だけに
+ * 限定して明示的に判定する。
+ */
 function findFileArg(args: string[]): string | undefined {
   for (let i = 0; i < args.length; i += 1) {
-    if (args[i].startsWith('-')) {
-      i += 1 // フラグの値をスキップする（-n 10 の 10 など）
+    if (args[i] === '-n') {
+      i += 1 // -n の値をスキップする
       continue
     }
+    if (args[i].startsWith('-')) continue // 値を取らない（または未対応の）フラグ
     return args[i]
   }
   return undefined
+}
+
+/**
+ * 破滅的バックトラッキング（ReDoS）を起こしやすい典型的な形
+ * （ネストした量指定子: `(x+)+` `(x*)+` `(x+)*` `(x*)*` 等）を検出する。
+ * 完全な防御ではないが、このゲームはブラウザのメインスレッドで動く
+ * 前提なので、プレイヤーが不用意に打ち込んだパターンでタブごと
+ * フリーズする典型的なケースは防いでおく。
+ */
+function looksCatastrophic(pattern: string): boolean {
+  return /\([^()]*[+*][^()]*\)[+*]/.test(pattern)
 }
 
 export const grep: CommandFn = (state, args, stdin) => {
@@ -3331,6 +3367,10 @@ export const grep: CommandFn = (state, args, stdin) => {
   const positional = args.filter((a) => !a.startsWith('-'))
   const [pattern, path] = positional
   if (pattern === undefined) return { state, result: fail('grep: パターンを指定すること') }
+
+  if (looksCatastrophic(pattern)) {
+    return { state, result: fail(`grep: 実行に時間がかかりすぎる可能性がある正規表現: ${pattern}`) }
+  }
 
   let regex: RegExp
   try {
