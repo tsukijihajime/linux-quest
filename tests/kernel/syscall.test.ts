@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildFileSystem } from '../../src/kernel/vfs'
+import { buildFileSystem, updateInode } from '../../src/kernel/vfs'
 import {
   changeDirectory,
   changeGroup,
@@ -32,8 +32,9 @@ function stateWith(
   currentUser = alice,
   cwd = '/',
 ): KernelState {
+  const fs = updateInode(buildFileSystem(entries), 1, { mode: 0o777 })
   return {
-    fs: buildFileSystem(entries),
+    fs,
     cwd,
     users: [alice, bob, root],
     currentUser: currentUser.uid,

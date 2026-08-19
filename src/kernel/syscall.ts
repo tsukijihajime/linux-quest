@@ -1,7 +1,7 @@
 import { canDeleteEntry, canExecute, canRead, canWrite } from './perm'
 import type { KernelState, Mode, Uid, User, WalkEntry } from './types'
 import { SyscallError } from './types'
-import { basename, createInode, dirname, getInode, linkChild, lookupChild, normalizePath, unlinkChild, updateInode } from './vfs'
+import { createInode, dirname, getInode, linkChild, lookupChild, normalizePath, unlinkChild, updateInode } from './vfs'
 
 const MAX_SYMLINK_DEPTH = 40
 
