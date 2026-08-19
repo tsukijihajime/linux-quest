@@ -183,25 +183,56 @@ describe('望ましい基準: 代替経路の記録（regression net であり�
     expect(route('s10-cut', ['cut -d : -f 1 /home/alice/users.csv']).status).toBe('playing')
   })
 
-  it('s11-xargs: 1 つずつ rm すると 5 コマンドかかる（par 2 の 2.5 倍で ★ 1 つ）', () => {
+  it('s11-xargs: 1 つずつ処理すると 6 コマンドかかる（par 2 の 3 倍で ★ 1 つ）', () => {
     expect(parOf('s11-xargs')).toBe(2)
     const oneByOne = route('s11-xargs', [
       'rm /home/alice/build/a.o',
       'rm /home/alice/build/b.o',
       'rm /home/alice/build/c.o',
-      'rm /home/alice/tmp/x.tmp',
-      'rm /home/alice/tmp/y.tmp',
+      'rmdir /home/alice/tmp/t1',
+      'rmdir /home/alice/tmp/t2',
+      'rmdir /home/alice/tmp/t3',
     ])
     expect(oneByOne.status).toBe('cleared')
-    expect(oneByOne.commandCount).toBe(5)
+    expect(oneByOne.commandCount).toBe(6)
     expect(oneByOne.commandCount).toBeGreaterThan(parOf('s11-xargs'))
   })
 
-  it('s11-xargs: 1 コマンドで 2 つのディレクトリを片付けることはできない', () => {
-    // 片方のディレクトリしか消えない
-    expect(route('s11-xargs', ["find /home/alice -name '*.o' | xargs rm"]).status).toBe('playing')
-    // 残すべき main.c / notes.txt まで巻き込むので、ゴールの木と一致しない
-    expect(route('s11-xargs', ["find /home/alice -name '*.*' | xargs rm"]).status).toBe('playing')
+  /**
+   * s11 の par 2 最小性は「削除対象にファイルとディレクトリが混在する」ことに依っている。
+   * rm はディレクトリを消せず（EISDIR）、rmdir はファイルを消せない（ENOTDIR）。
+   * 1 行のパイプラインで走らせられる xargs は 1 つのコマンド名しか取らず、
+   * このシェルに `;` や `&&` は無いため、1 コマンドで両方を片付ける経路は存在しない。
+   *
+   * この構造が必要な理由: 削除対象が全てファイルだと、grep が完全な正規表現
+   * （選択 `|` を含む）を使えるため「find で広く拾い、grep で削除対象だけに絞って
+   * xargs rm へ渡す」という 1 コマンド解が必ず作れてしまう。拡張子や文字数など
+   * ファイル名の付け方をどう変えても、任意の有限集合は正規表現で選べるためである。
+   */
+  it('s11-xargs: グロブの ? を使った 1 コマンド解は残すべきファイルまで巻き込む（回帰）', () => {
+    // '?.*' は a.o b.o c.o だけでなく m.c n.txt にも一致するため、
+    // 残すべきファイルが消えてゴールの木と一致しない。
+    expect(route('s11-xargs', ["find /home/alice -name '?.*' | xargs rm"]).status).toBe('playing')
+    expect(route('s11-xargs', ["find /home/alice -name '?.?' | xargs rm"]).status).toBe('playing')
+  })
+
+  it('s11-xargs: grep の正規表現で削除対象だけを選んでも、ディレクトリが残るので 1 コマンドでは終わらない', () => {
+    expect(route('s11-xargs', ["find /home/alice -name '*.*' | grep '\\.o$' | xargs rm"]).status).toBe('playing')
+    expect(route('s11-xargs', ["find /home/alice -name '*.*' | grep -v '\\.(c|txt)$' | xargs rm"]).status).toBe(
+      'playing',
+    )
+    expect(route('s11-xargs', ["find / -name '*.*' | grep '\\.(o|txt)$' | xargs rm"]).status).toBe('playing')
+  })
+
+  it('s11-xargs: rmdir 側だけを一括で片付けても .o ファイルが残る', () => {
+    expect(route('s11-xargs', ["find /home/alice -name 't?' | xargs rmdir"]).status).toBe('playing')
+    expect(route('s11-xargs', ["find /home/alice -name '??' | xargs rmdir"]).status).toBe('playing')
+  })
+
+  it('s11-xargs: 1 つの xargs でファイルとディレクトリの両方は消せない（rm は EISDIR、rmdir は ENOTDIR）', () => {
+    expect(route('s11-xargs', ["find /home/alice -name '*.o' | xargs rmdir"]).status).toBe('playing')
+    expect(route('s11-xargs', ['cd /home/alice', 'find . -name ?* | xargs rm']).status).toBe('playing')
+    expect(route('s11-xargs', ['cd /home/alice/tmp', 'ls | xargs rmdir']).status).toBe('playing')
   })
 
   it('s12-sed: 1 つ目の置換だけでは warn が残る（par 1 なので最短性は自明）', () => {

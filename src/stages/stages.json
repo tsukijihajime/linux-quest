@@ -237,7 +237,7 @@
   {
     "id": "s11-xargs",
     "title": "11. まとめて渡す",
-    "lesson": "xargs は前のコマンドが出した各行を、後ろのコマンドの引数にして繰り返し実行する。build の .o と tmp の .tmp を消せ。1 つずつ rm すれば 5 コマンド、find と xargs を組み合わせれば 2 コマンドで済む。",
+    "lesson": "xargs は前のコマンドが出した各行を、後ろのコマンドの引数にして繰り返し実行する。build に残った .o ファイルと、tmp に残った空の作業ディレクトリ t1〜t3 を片付けよ。ファイルは rm、空のディレクトリは rmdir でしか消せない。1 つずつなら 6 コマンド、find と xargs を組み合わせれば 2 コマンドで済む。",
     "allowedCommands": ["pwd", "ls", "cd", "cat", "mkdir", "touch", "rm", "rmdir", "cp", "mv", "ln", "find", "grep", "wc", "head", "tail", "sort", "uniq", "cut", "tr", "xargs"],
     "allowedFlags": {
       "ln": ["-s"],
@@ -257,11 +257,12 @@
       { "path": "/home/alice/build/a.o", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "obj\n" },
       { "path": "/home/alice/build/b.o", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "obj\n" },
       { "path": "/home/alice/build/c.o", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "obj\n" },
-      { "path": "/home/alice/build/main.c", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "int main(){}\n" },
+      { "path": "/home/alice/build/m.c", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "int main(){}\n" },
       { "path": "/home/alice/tmp", "type": "dir", "uid": 1000, "gid": 1000, "mode": 493 },
-      { "path": "/home/alice/tmp/x.tmp", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "x\n" },
-      { "path": "/home/alice/tmp/y.tmp", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "y\n" },
-      { "path": "/home/alice/tmp/notes.txt", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "メモ\n" }
+      { "path": "/home/alice/tmp/n.txt", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "メモ\n" },
+      { "path": "/home/alice/tmp/t1", "type": "dir", "uid": 1000, "gid": 1000, "mode": 493 },
+      { "path": "/home/alice/tmp/t2", "type": "dir", "uid": 1000, "gid": 1000, "mode": 493 },
+      { "path": "/home/alice/tmp/t3", "type": "dir", "uid": 1000, "gid": 1000, "mode": 493 }
     ],
     "users": [{ "name": "alice", "uid": 1000, "gid": 1000, "groups": [1000] }],
     "currentUser": "alice",
@@ -271,12 +272,12 @@
         { "path": "/home", "type": "dir", "uid": 0, "gid": 0, "mode": 493 },
         { "path": "/home/alice", "type": "dir", "uid": 1000, "gid": 1000, "mode": 493 },
         { "path": "/home/alice/build", "type": "dir", "uid": 1000, "gid": 1000, "mode": 493 },
-        { "path": "/home/alice/build/main.c", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "int main(){}\n" },
+        { "path": "/home/alice/build/m.c", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "int main(){}\n" },
         { "path": "/home/alice/tmp", "type": "dir", "uid": 1000, "gid": 1000, "mode": 493 },
-        { "path": "/home/alice/tmp/notes.txt", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "メモ\n" }
+        { "path": "/home/alice/tmp/n.txt", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "メモ\n" }
       ]
     },
-    "solution": "find /home/alice/build -name '*.o' | xargs rm\nfind /home/alice/tmp -name '*.tmp' | xargs rm"
+    "solution": "find /home/alice/build -name '*.o' | xargs rm\nfind /home/alice/tmp -name 't?' | xargs rmdir"
   },
   {
     "id": "s12-sed",
