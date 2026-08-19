@@ -29,3 +29,23 @@ body { background: var(--bg); color: var(--fg); font-family: monospace; }
 .stars { font-size: 2rem; color: var(--accent); }
 
 .hud-bottom { color: var(--dim); font-size: 0.85em; }
+
+.stage-select { max-width: 640px; margin: 0 auto; padding: 2rem 1rem; }
+.stage-select h1 { color: var(--accent); }
+.intro { color: var(--dim); }
+
+.stage-list { display: flex; flex-direction: column; gap: 0.5rem; }
+.card {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: transparent;
+  border: 1px solid var(--dim);
+  color: var(--fg);
+  font-family: inherit;
+  padding: 0.6rem 1rem;
+  cursor: pointer;
+  text-align: left;
+}
+.card.locked { opacity: 0.5; cursor: default; }
+.card-stars { color: var(--accent); }
