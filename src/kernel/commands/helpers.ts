@@ -14,18 +14,20 @@ export function fail(stderr: string, exitCode = 1): CommandResult {
   return { stdout: '', stderr, exitCode }
 }
 
-const REASON: Record<string, string> = {
-  ENOENT: 'そのようなファイルやディレクトリはない',
-  EACCES: '権限が無い',
-  EEXIST: '既に存在する',
-  ENOTDIR: 'ディレクトリではない',
-  EISDIR: 'ディレクトリである',
-  ELOOP: 'シンボリックリンクが多すぎる',
-  ENOTEMPTY: 'ディレクトリが空でない',
-}
-
-export function describeError(command: string, path: string, e: unknown): string {
-  if (e instanceof SyscallError) return `${command}: ${path}: ${REASON[e.code] ?? e.message}`
+/**
+ * syscall.ts の SyscallError.message は既に発生源のパスを含む形で
+ * 組み立てられている（例: `${path}: そのようなファイルはない`）。
+ * かつて存在した REASON マップ + 呼び出し側が渡す path 引数の組み合わせは、
+ * mv/cp/ln のように「操作対象のパスが複数あり、実際に失敗した側と
+ * 呼び出し側が決め打ちで渡す path が食い違いうる」コマンドで、
+ * 常に間違った方のパスをエラーメッセージに表示してしまう欠陥があった
+ * （例: `ln 存在しないtarget existingLinkPath` が「リンク元」ではなく
+ * 常に `linkPath` を「存在しない」と誤表示する）。e.message が既に
+ * 正しいパスを持っているので、それをそのまま使うのが正しい。
+ * path 引数は呼び出し側のインターフェースを変えないために残すが未使用。
+ */
+export function describeError(command: string, _path: string, e: unknown): string {
+  if (e instanceof SyscallError) return `${command}: ${e.message}`
   throw e
 }
 

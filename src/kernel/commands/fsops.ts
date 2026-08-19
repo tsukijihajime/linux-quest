@@ -14,7 +14,7 @@ export const mkdir: CommandFn = (state, args) => {
 }
 
 export const touch: CommandFn = (state, args) => {
-  const path = args[0]
+  const path = args.find((a) => !a.startsWith('-'))
   if (path === undefined) return { state, result: fail('touch: ファイル名を指定すること') }
   try {
     return { state: createFile(state, path), result: { stdout: '', stderr: '', exitCode: 0 } }
@@ -34,7 +34,7 @@ export const rm: CommandFn = (state, args) => {
 }
 
 export const rmdir: CommandFn = (state, args) => {
-  const path = args[0]
+  const path = args.find((a) => !a.startsWith('-'))
   if (path === undefined) return { state, result: fail('rmdir: ディレクトリ名を指定すること') }
   try {
     return { state: removeDir(state, path), result: { stdout: '', stderr: '', exitCode: 0 } }
@@ -44,7 +44,7 @@ export const rmdir: CommandFn = (state, args) => {
 }
 
 export const cp: CommandFn = (state, args) => {
-  const [src, dst] = args
+  const [src, dst] = args.filter((a) => !a.startsWith('-'))
   if (src === undefined || dst === undefined) {
     return { state, result: fail('cp: コピー元とコピー先を指定すること') }
   }
@@ -56,7 +56,7 @@ export const cp: CommandFn = (state, args) => {
 }
 
 export const mv: CommandFn = (state, args) => {
-  const [src, dst] = args
+  const [src, dst] = args.filter((a) => !a.startsWith('-'))
   if (src === undefined || dst === undefined) {
     return { state, result: fail('mv: 移動元と移動先を指定すること') }
   }

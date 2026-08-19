@@ -37,6 +37,12 @@ describe('touch', () => {
     const { state } = touch(state0, ['/a.txt'], '')
     expect(readFile(state, '/a.txt')).toBe('x')
   })
+
+  it('未対応のフラグをファイル名として扱わない', () => {
+    const { state } = touch(stateWith([]), ['-f', '/a.txt'], '')
+    expect(readFile(state, '/a.txt')).toBe('')
+    expect(() => statPath(state, '/-f')).toThrow()
+  })
 })
 
 describe('rm / rmdir', () => {
@@ -95,6 +101,13 @@ describe('ln', () => {
     const state0 = stateWith([{ path: '/a.txt', type: 'file', uid: 1000, gid: 1000, mode: 0o644, content: 'x' }])
     const { state } = ln(state0, ['-s', '/a.txt', '/link'], '')
     expect(statPath(state, '/link', { followSymlink: false }).type).toBe('symlink')
+  })
+
+  it('リンク元が存在しない場合、エラーメッセージはリンク先ではなくリンク元を指す', () => {
+    const state0 = stateWith([])
+    const { result } = ln(state0, ['/nope.txt', '/b.txt'], '')
+    expect(result.stderr).toContain('nope.txt')
+    expect(result.stderr).not.toContain('b.txt')
   })
 })
 
