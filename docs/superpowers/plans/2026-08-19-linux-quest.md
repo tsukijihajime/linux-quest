@@ -3580,6 +3580,12 @@ describe('sed', () => {
     const { result } = sed(stateWith(), ['s/foo/bar/g'], 'foo foo\n')
     expect(result.stdout).toBe('bar bar\n')
   })
+
+  it('破滅的バックトラッキングを起こしうるパターンは実行せずエラーを返す', () => {
+    const { result } = sed(stateWith(), ['s/(a+)+b/x/'], `${'a'.repeat(30)}c\n`)
+    expect(result.exitCode).not.toBe(0)
+    expect(result.stderr.length).toBeGreaterThan(0)
+  })
 })
 
 describe('awk', () => {
@@ -3717,11 +3723,26 @@ function parseSedScript(script: string): { pattern: string; replacement: string;
   return { pattern, replacement, global: flags.includes('g') }
 }
 
+/**
+ * text1.ts の grep と同じ理由（ブラウザのメインスレッドで動く前提で、
+ * ユーザーが入力した正規表現をそのまま new RegExp() に渡すため）で、
+ * sed もネストした量指定子による破滅的バックトラッキングに晒される。
+ * 完全な防御ではないが同じヒューリスティックで典型的なケースを防ぐ。
+ * helpers.ts に切り出すほどの複雑さではないため、text1.ts と同じ
+ * 3行の関数をそれぞれのファイルに持たせている。
+ */
+function looksCatastrophic(pattern: string): boolean {
+  return /\([^()]*[+*][^()]*\)[+*]/.test(pattern)
+}
+
 export const sed: CommandFn = (state, args, stdin) => {
   const [script, path] = args
   if (script === undefined) return { state, result: fail('sed: スクリプトを指定すること') }
   const parsed = parseSedScript(script)
   if (parsed === null) return { state, result: fail(`sed: 認識できないスクリプト: ${script}`) }
+  if (looksCatastrophic(parsed.pattern)) {
+    return { state, result: fail(`sed: 実行に時間がかかりすぎる可能性がある正規表現: ${parsed.pattern}`) }
+  }
 
   const input = readInput(state, 'sed', path, stdin)
   if (!input.ok) return { state, result: input.result }
