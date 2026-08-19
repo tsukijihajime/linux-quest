@@ -40,6 +40,16 @@ describe('execLine: 単純実行', () => {
     expect(result.exitCode).toBe(127)
     expect(result.stderr).toContain('nope')
   })
+
+  it('コマンド実装が想定外の例外を投げても execLine 自体は例外を投げない', () => {
+    const broken: CommandFn = () => {
+      throw new Error('boom')
+    }
+    const shell = createShell({ broken })
+    const { result } = execLine(shell, stateWith([]), 'broken')
+    expect(result.exitCode).not.toBe(0)
+    expect(result.stderr).toContain('boom')
+  })
 })
 
 describe('execLine: パイプ', () => {

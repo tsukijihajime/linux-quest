@@ -63,8 +63,20 @@ export function execLine(
       break
     }
     const expandedArgs = cmd.args.flatMap((a) => expandGlob(currentState, a))
-    const { state: nextState, result } = fn(currentState, expandedArgs, stdin)
-    currentState = nextState
+    // CommandFn は「例外を投げない」契約だが、describeError（commands/helpers.ts）は
+    // 想定外の非 SyscallError を意図的に再スローする設計になっている（本物のバグを
+    // 隠さないため）。この契約が個々のコマンド実装のミスで破られても execLine 全体は
+    // クラッシュしないよう、ここが最後の安全網になる。
+    let result: CommandResult
+    try {
+      const stepResult = fn(currentState, expandedArgs, stdin)
+      currentState = stepResult.state
+      result = stepResult.result
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e)
+      lastResult = { stdout: '', stderr: `${cmd.name}: 内部エラー: ${message}`, exitCode: 1 }
+      break
+    }
     lastResult = result
     stdin = result.stdout
 
