@@ -5089,6 +5089,27 @@ describe('runLine: ability ゴール（実際に syscall を試す）', () => {
     expect(session.status).toBe('playing')
   })
 
+  it('検査対象ディレクトリに固定名の同名ファイルが既にあっても write 検査を誤魔化されない', () => {
+    const initialFs = [
+      { path: '/locked', type: 'dir' as const, uid: 1000, gid: 1000, mode: 0o555 }, // bob には w が無い
+      {
+        path: '/locked/.__ability_probe__',
+        type: 'file' as const,
+        uid: 1000,
+        gid: 1000,
+        mode: 0o644,
+      },
+    ]
+    const s = stage({
+      allowedCommands: ['ls'],
+      initialFs,
+      goal: { type: 'ability', checks: [{ user: 'bob', path: '/locked', can: [], cannot: ['write'] }] },
+      solution: 'ls /',
+    })
+    const session = runLine(startSession(s), 'ls /')
+    expect(session.status).toBe('cleared')
+  })
+
   it('ability の検査はセッションの実 state を変えない（chmod を検査に使っても副作用が残らない）', () => {
     const initialFs = [{ path: '/a.txt', type: 'file' as const, uid: 1000, gid: 1000, mode: 0o600 }]
     const s = stage({
@@ -5238,7 +5259,17 @@ function matchesFsGoal(state: KernelState, goal: Extract<Goal, { type: 'fs' }>):
   return true
 }
 
-/** 指定ユーザーとして実際に syscall を試す。mode の値は一切比較しない */
+/**
+ * 指定ユーザーとして実際に syscall を試す。mode の値は一切比較しない。
+ *
+ * 【ステージ設計上の注意】delete を「空でないディレクトリ」に対して検査する
+ * ことは避けること。removeDir は空でないディレクトリに対して、権限の
+ * 有無に関わらず常に ENOTEMPTY を投げる（syscall.ts の実装順序として
+ * 空チェックが権限チェックより先に行われる）。そのため `cannot:['delete']`
+ * は非空ディレクトリに対して常に「真」（削除できない）判定になってしまい、
+ * 実際の権限とは無関係な結果になる。delete の ability 検査はファイル、
+ * または空ディレクトリに対してのみ書くこと。
+ */
 function checkPermission(
   state: KernelState,
   userUid: number,
@@ -5255,8 +5286,20 @@ function checkPermission(
     }
     if (perm === 'write') {
       const entry = statPath(asUser, path, { followSymlink: true })
-      if (entry.type === 'dir') createFile(asUser, `${path}/.__ability_probe__`)
-      else writeFile(asUser, path, entry.content ?? '', 'overwrite')
+      if (entry.type === 'dir') {
+        // 固定名だと、そのディレクトリに偶然（あるいはステージ作成者が
+        // initialFs で）同名のファイルが既に存在した場合、createFile は
+        // 既存パスへの書き込みを権限チェック無しで成功扱いにする
+        // （Task 4 で確定した「既存パスなら state を変えず成功する」仕様）
+        // ため、実際の書き込み権限に関わらず常に「書き込み可能」と
+        // 誤判定してしまう。この検査結果は使い捨てで、生成した名前が
+        // 実際にファイルとして残ることも無い（asUser への変更は全て
+        // 破棄される）ため、都度衝突しない名前を作ることで根本的に防ぐ。
+        const probeName = `.__ability_probe_${Date.now()}_${Math.random().toString(36).slice(2)}__`
+        createFile(asUser, `${path}/${probeName}`)
+      } else {
+        writeFile(asUser, path, entry.content ?? '', 'overwrite')
+      }
       return true
     }
     if (perm === 'execute') return checkExecutable(asUser, path)
@@ -6100,6 +6143,16 @@ player が ☆☆☆ を取るという逆転が起きる。
 検証するための、テストに限った割り切りである。ステージデータでは
 絶対に真似しないこと——ルートの権限を緩めると、このゲームの主題である
 権限モデルそのものが骨抜きになる。）
+
+### `ability` ゴールの `delete` は空でないディレクトリに対して書かない
+
+Task 13 の `checkPermission`（`game/session.ts`）は `delete` の検査を実際の
+`removeDir`/`removeFile` 呼び出しで行うが、`removeDir` は空でないディレクトリ
+に対して**権限の有無に関わらず**常に `ENOTEMPTY` を投げる（emptiness チェックが
+権限チェックより先に行われる実装順序のため）。したがって `cannot: ['delete']`
+を空でないディレクトリに対して書くと、実際の権限とは無関係に常に「削除できない」
+という判定になり、意図した権限のレッスンを検証できない。**delete の ability
+検査はファイル、または空ディレクトリに対してのみ書くこと。**
 
 **Files:**
 - Modify: `src/stages/stages.json`（Task 14 の仮データを置き換える）
