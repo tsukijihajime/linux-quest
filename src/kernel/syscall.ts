@@ -1,5 +1,5 @@
 import { canDeleteEntry, canExecute, canRead, canWrite } from './perm'
-import type { KernelState, Mode, Uid, User, WalkEntry } from './types'
+import type { FileSystem, KernelState, Mode, Uid, User, WalkEntry } from './types'
 import { SyscallError } from './types'
 import { createInode, dirname, getInode, linkChild, lookupChild, normalizePath, unlinkChild, updateInode } from './vfs'
 
@@ -190,22 +190,49 @@ export function removeDir(state: KernelState, path: string): KernelState {
 }
 
 /**
- * mv 相当。移動先が既存ディレクトリの場合は「その中へ元の名前のまま移動する」
- * （実 mv の挙動: `mv file dir/` は `dir/file` になる。ディレクトリを
- * 別ディレクトリで上書きするのではない）。
+ * ancestorInodeNumber 自身、またはその配下（子・孫…）に candidateInodeNumber が
+ * 含まれるかを判定する。renamePath の「移動元を移動先の祖先にできない」ガードで使う。
  *
- * ルート自体を移動元・移動先にすることは禁止する。過去に `resolvePath('/')` が
+ * これを「正規化した絶対パス文字列の前方一致」で行うと、シンボリックリンク経由の
+ * 別名パスで抜け穴ができる。例えば `/L1 -> /` のとき、`/L1/a` は文字列上
+ * `/a` の祖先関係が見えないが、実体の inode は `/a` と同じであり、
+ * `renamePath('/L1/a', '/a/b')` は実質「`/a` を `/a/b` の下へ移動」という
+ * 自己再帰的な移動になり、サブツリー全体がルートから切り離されて消失する
+ * （ファズテストで実際に確認された）。inode 番号は経由したパス文字列に
+ * 依存しない canonical な識別子なので、この抜け穴が生じない。
+ */
+function isDescendantInode(fs: FileSystem, ancestorInodeNumber: number, candidateInodeNumber: number): boolean {
+  if (ancestorInodeNumber === candidateInodeNumber) return true
+  const inode = getInode(fs, ancestorInodeNumber)
+  if (inode.type !== 'dir' || inode.children === undefined) return false
+  for (const childNumber of inode.children.values()) {
+    if (isDescendantInode(fs, childNumber, candidateInodeNumber)) return true
+  }
+  return false
+}
+
+/**
+ * mv 相当。移動先がシンボリックリンク越しも含めて既存ディレクトリの場合は
+ * 「その中へ元の名前のまま移動する」（実 mv の挙動: `mv file dir/` は
+ * `dir/file` になる。ディレクトリを別ディレクトリで上書きするのではない）。
+ * この「宛先がディレクトリか」の判定はシンボリックリンクを辿って行う
+ * （実 mv も `mv file symlink-to-dir` を「symlink の指す先の中へ移動」として扱う）。
+ * ただし最終的な移動先そのもの（衝突チェック対象）はシンボリックリンクを
+ * 辿らずに解決する — 既存のシンボリックリンクへ `mv` した場合、リンク先ではなく
+ * リンク自体を置き換えるのが実 mv の挙動のため。
+ *
+ * ルート自体を移動元にすることは禁止する。過去に `resolvePath('/')` が
  * `{inodeNumber:1, parentInodeNumber:1, name:''}` を返すよう修正された結果、
  * ガード無しでは `renamePath('/', '/n')` が「ルートを自分自身の子として
  * unlink→link」してしまい、fs に循環構造ができて walkTree が
- * スタックオーバーフローする。同様に移動先がルートの場合も拒否する。
+ * スタックオーバーフローする。
  *
- * また移動元が移動先の祖先になる場合（例: `/d` を `/d/sub` の下へ）も拒否する。
- * これは正規化した絶対パスの前方一致で判定する（inode の親ポインタを
- * 持たない vfs の構造上、パス文字列比較が最も単純で確実な方法）。
+ * 移動元が移動先の祖先になる場合（例: `/d` を `/d/sub` の下へ）は
+ * `isDescendantInode` で拒否する。移動先が移動元と同一の inode に解決される
+ * 場合（同一パス、またはハードリンクで同じ実体を指す別名）は POSIX の
+ * rename(2) と同様に何もしない（無変更で返す）。
  */
 export function renamePath(state: KernelState, oldPath: string, newPath: string): KernelState {
-  const normalizedSrcPath = normalizePath(state.cwd, oldPath)
   const src = resolvePath(state, oldPath, { followSymlink: false })
   if (src.inodeNumber === -1) throw new SyscallError('ENOENT', `${oldPath}: そのようなファイルはない`)
   if (src.inodeNumber === 1) throw new SyscallError('EACCES', 'ルートは移動できない')
@@ -215,21 +242,20 @@ export function renamePath(state: KernelState, oldPath: string, newPath: string)
   const srcInode = getInode(state.fs, src.inodeNumber)
   if (!canDeleteWithSticky(user, srcDirInode, srcInode)) throw new SyscallError('EACCES', `${oldPath}: 移動できない`)
 
-  // 移動先が既存ディレクトリなら、その中へ同じ名前で移動する
+  // 移動先がシンボリックリンク越しも含めて既存ディレクトリなら、その中へ同じ名前で移動する
   let effectiveNewPath = newPath
-  const dstProbe = resolvePath(state, newPath, { followSymlink: false })
+  const dstProbe = resolvePath(state, newPath, { followSymlink: true })
   if (dstProbe.inodeNumber !== -1 && getInode(state.fs, dstProbe.inodeNumber).type === 'dir') {
     effectiveNewPath = `${normalizePath(state.cwd, newPath)}/${src.name}`
   }
 
-  const normalizedDstPath = normalizePath(state.cwd, effectiveNewPath)
-  if (normalizedDstPath === normalizedSrcPath) return { ...state }
-  if (normalizedDstPath.startsWith(`${normalizedSrcPath}/`)) {
+  const dst = resolvePath(state, effectiveNewPath, { followSymlink: false })
+
+  if (isDescendantInode(state.fs, src.inodeNumber, dst.parentInodeNumber)) {
     throw new SyscallError('EACCES', `${newPath}: 自分自身の中には移動できない`)
   }
+  if (dst.inodeNumber === src.inodeNumber) return { ...state }
 
-  const dst = resolvePath(state, effectiveNewPath, { followSymlink: false })
-  if (dst.inodeNumber === 1) throw new SyscallError('EEXIST', `${newPath}: ルートを上書きできない`)
   const dstDirInode = getInode(state.fs, dst.parentInodeNumber)
   if (!canWrite(user, dstDirInode)) throw new SyscallError('EACCES', `${newPath}: 作成できない`)
 
@@ -253,9 +279,14 @@ export function renamePath(state: KernelState, oldPath: string, newPath: string)
  * （実 Unix の cp と同じ挙動。新規作成一般の umask 規則とは別扱いになる点に注意）。
  * 所有者はコピーを実行した現在のユーザーになる。
  *
- * 移動先が既存ディレクトリの場合は renamePath と同様、その中へ元の名前で
- * コピーする（`cp file dir/` → `dir/file`）。コピー先が既存のディレクトリに
- * なる場合は EISDIR で拒否し、無条件 unlink による中身破壊を防ぐ。
+ * 移動先がシンボリックリンク越しも含めて既存ディレクトリの場合は renamePath と
+ * 同様、その中へ元の名前でコピーする（`cp file dir/` → `dir/file`）。
+ * コピー先が（合成後も含めて）既存のディレクトリになる場合は EISDIR で拒否し、
+ * 無条件 unlink による中身破壊を防ぐ。コピー元とコピー先が同一の inode に
+ * 解決される場合（自分自身へのコピー）は実 cp と同様にエラーにする。
+ * copyFile は常に新しい inode を作るだけで既存の inode を書き換えないため、
+ * renamePath と違いディレクトリを自身の子孫へ「コピー」して破壊する経路は
+ * 存在しない（そもそも srcInode.type === 'dir' は EISDIR で拒否済み）。
  */
 export function copyFile(state: KernelState, srcPath: string, dstPath: string): KernelState {
   const src = resolvePath(state, srcPath, { followSymlink: true })
@@ -272,7 +303,9 @@ export function copyFile(state: KernelState, srcPath: string, dstPath: string): 
   }
 
   const dst = resolvePath(state, effectiveDstPath, { followSymlink: true })
-  if (dst.inodeNumber === 1) throw new SyscallError('EEXIST', `${effectiveDstPath}: ルートを上書きできない`)
+  if (dst.inodeNumber === src.inodeNumber) {
+    throw new SyscallError('EINVAL', `${effectiveDstPath} と ${srcPath} は同一のファイルである`)
+  }
   const dstDirInode = getInode(state.fs, dst.parentInodeNumber)
   if (!canWrite(user, dstDirInode)) throw new SyscallError('EACCES', `${effectiveDstPath}: 作成できない`)
 

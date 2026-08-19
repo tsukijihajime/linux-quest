@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildFileSystem, updateInode } from '../../src/kernel/vfs'
+import { buildFileSystem, updateInode, walkTree } from '../../src/kernel/vfs'
 import {
   changeDirectory,
   changeGroup,
@@ -249,14 +249,9 @@ describe('renamePath', () => {
     expect(() => renamePath(state, '/', '/n')).toThrow(SyscallError)
   })
 
-  // NOTE: 移動先 '/' は常に「既存ディレクトリ（ルート）の中へ元の名前のまま移動する」
-  // 分岐に先に合流するため、この実装では SyscallError にはならない
-  // （ルート直下のファイルを '/' へ移動 = 実質的に自分自身への no-op になる）。
-  // ルートへの壊れたエントリ作成を防ぐという意図は、既存ディレクトリへの
-  // マージ処理と renamePath 内の `dst.inodeNumber === 1` ガードの組み合わせで
-  // 達成されている（この経路では到達しないので防御的コードとして残る）。
-  // brief の「SyscallError を投げる」という期待値とは食い違うため、
-  // 詳細は完了報告の NEEDS_CONTEXT を参照。
+  // 移動先 '/' は「既存ディレクトリ（ルート）の中へ元の名前のまま移動する」分岐に
+  // 合流するため、ルート直下のファイルを '/' へ移動する操作は自分自身への
+  // no-op になる（データは失われない）。
   it('ルート直下のファイルを移動先 "/" へ移動すると、既存ディレクトリへのマージとして安全な no-op になる', () => {
     const state = stateWith([{ path: '/a.txt', type: 'file', uid: 1000, gid: 1000, mode: 0o644, content: 'x' }])
     const state2 = renamePath(state, '/a.txt', '/')
@@ -294,6 +289,37 @@ describe('renamePath', () => {
     } catch (e) {
       expect((e as SyscallError).code).toBe('ENOTEMPTY')
     }
+  })
+
+  it('シンボリックリンク経由の別名パスでは子孫チェックをすり抜けられない（fs 破壊の回帰テスト）', () => {
+    const state = stateWith([
+      { path: '/a', type: 'dir', uid: 1000, gid: 1000, mode: 0o755 },
+      { path: '/a/b', type: 'dir', uid: 1000, gid: 1000, mode: 0o755 },
+      { path: '/L1', type: 'symlink', uid: 1000, gid: 1000, mode: 0o777, target: '/' },
+    ])
+    const beforeCount = walkTree(state.fs).size
+    // '/L1/a' は文字列上は '/a/b' の祖先に見えないが、L1 は '/' を指すので
+    // 実体は '/a' そのもの。これを '/a/b' の下へ移動するのは自己再帰的な操作。
+    try {
+      renamePath(state, '/L1/a', '/a/b')
+      throw new Error('SyscallError を期待した')
+    } catch (e) {
+      expect((e as SyscallError).code).toBe('EACCES')
+    }
+    // 拒否された結果、fs のエントリ数（サブツリーの消失の有無）は変化していない
+    expect(walkTree(state.fs).size).toBe(beforeCount)
+  })
+
+  it('mv はシンボリックリンク越しのディレクトリ宛先を正しく扱う（symlink 自体は置き換えない）', () => {
+    const state = stateWith([
+      { path: '/d', type: 'dir', uid: 1000, gid: 1000, mode: 0o755 },
+      { path: '/ld', type: 'symlink', uid: 1000, gid: 1000, mode: 0o777, target: '/d' },
+      { path: '/a.txt', type: 'file', uid: 1000, gid: 1000, mode: 0o644, content: 'hi' },
+    ])
+    const state2 = renamePath(state, '/a.txt', '/ld')
+    expect(readFile(state2, '/d/a.txt')).toBe('hi')
+    expect(resolvePath(state2, '/ld', { followSymlink: false })).toMatchObject({ name: 'ld' })
+    expect(statPath(state2, '/ld', { followSymlink: false }).type).toBe('symlink')
   })
 })
 
@@ -366,6 +392,16 @@ describe('copyFile', () => {
       throw new Error('EISDIR を期待した')
     } catch (e) {
       expect((e as SyscallError).code).toBe('EISDIR')
+    }
+  })
+
+  it('コピー元とコピー先が同一ファイルの場合は EINVAL で失敗する', () => {
+    const state = stateWith([{ path: '/a.txt', type: 'file', uid: 1000, gid: 1000, mode: 0o644, content: 'x' }])
+    try {
+      copyFile(state, '/a.txt', '/a.txt')
+      throw new Error('SyscallError を期待した')
+    } catch (e) {
+      expect((e as SyscallError).code).toBe('EINVAL')
     }
   })
 })

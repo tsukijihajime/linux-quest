@@ -35,7 +35,7 @@ export type Permission = 'read' | 'write' | 'execute' | 'delete'
 
 export class SyscallError extends Error {
   constructor(
-    public code: 'ENOENT' | 'EACCES' | 'EEXIST' | 'ENOTDIR' | 'EISDIR' | 'ELOOP' | 'ENOTEMPTY',
+    public code: 'ENOENT' | 'EACCES' | 'EEXIST' | 'ENOTDIR' | 'EISDIR' | 'ELOOP' | 'ENOTEMPTY' | 'EINVAL',
     message: string,
   ) {
     super(message)
