@@ -4309,6 +4309,16 @@ describe('loadStages: フィールドごとの検証とエラーの帰属', () =
     expect(invalid[0].reason).toMatch(/initialFs/)
   })
 
+  it('target の無い symlink は reject し、reason に initialFs を含む', () => {
+    const { invalid } = loadStages([
+      validStage({
+        initialFs: [{ path: '/link', type: 'symlink', uid: 1000, gid: 1000, mode: 0o777 }],
+      }),
+    ])
+    expect(invalid).toHaveLength(1)
+    expect(invalid[0].reason).toMatch(/initialFs/)
+  })
+
   it('goal.type が不明なら reject し、reason に goal を含む', () => {
     const { invalid } = loadStages([validStage({ goal: { type: 'nope' } })])
     expect(invalid[0].reason).toMatch(/goal/)
@@ -4398,7 +4408,7 @@ export type InvalidStage = { id: string | null; reason: string }
 import { buildFileSystem } from '../kernel/vfs'
 import { parseSolution } from '../kernel/parseSolution'
 import type { KernelState, Permission, SnapshotEntry, User } from '../kernel/types'
-import type { AbilityCheck, Goal, InvalidStage, LoadedStage, Stage } from './types'
+import type { AbilityCheck, Goal, InvalidStage, LoadedStage } from './types'
 
 const PERMISSIONS: Permission[] = ['read', 'write', 'execute', 'delete']
 const INODE_TYPES = ['file', 'dir', 'symlink']
@@ -4432,7 +4442,18 @@ function isSnapshotEntry(v: unknown): v is SnapshotEntry {
   if (!INODE_TYPES.includes(v.type as string)) return false
   if (typeof v.uid !== 'number' || typeof v.gid !== 'number' || typeof v.mode !== 'number') return false
   if (v.content !== undefined && typeof v.content !== 'string') return false
-  if (v.target !== undefined && typeof v.target !== 'string') return false
+  // target は symlink のみが持つ意味のあるフィールド（types.ts にコメントの
+  // 形でしか強制されていない）。ここで弾いておかないと、target の無い
+  // symlink が buildFileSystem を素通りし、syscall.ts の followSymlink_
+  // にある `inode.target ?? '/'` というフォールバックにより「黙ってルートを
+  // 指す symlink」という気づきにくい誤動作になる。ローダーの責務は
+  // まさにこの種の不正なデータを名前付きの理由で弾くことなので、ここで
+  // 検証する。
+  if (v.type === 'symlink') {
+    if (typeof v.target !== 'string') return false
+  } else if (v.target !== undefined && typeof v.target !== 'string') {
+    return false
+  }
   return true
 }
 
