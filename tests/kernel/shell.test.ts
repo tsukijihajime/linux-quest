@@ -67,6 +67,14 @@ describe('execLine: リダイレクト', () => {
     const content = [...state2.fs.inodes.values()].find((e) => e.type === 'file')?.content
     expect(content).toBe('ab')
   })
+
+  it('リダイレクト先が既存のディレクトリなら例外を投げずエラーを返す', () => {
+    const shell = createShell({ echo })
+    const state = stateWith([{ path: '/sub', type: 'dir', uid: 1000, gid: 1000, mode: 0o755 }])
+    const { result } = execLine(shell, state, 'echo hi > sub')
+    expect(result.exitCode).not.toBe(0)
+    expect(result.stderr.length).toBeGreaterThan(0)
+  })
 })
 
 describe('execLine: glob 展開', () => {

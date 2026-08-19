@@ -2,6 +2,7 @@ import { globToRegExp } from './glob'
 import { ParseError, parsePipeline } from './parser'
 import { writeFile, listDir } from './syscall'
 import type { CommandFn, CommandResult, KernelState } from './types'
+import { SyscallError } from './types'
 import { normalizePath } from './vfs'
 
 export type Shell = { commands: Record<string, CommandFn> }
@@ -68,8 +69,13 @@ export function execLine(
     stdin = result.stdout
 
     if (cmd.redirect !== null) {
-      currentState = writeFile(currentState, cmd.redirect.path, result.stdout, cmd.redirect.kind)
-      lastResult = { ...result, stdout: '' }
+      try {
+        currentState = writeFile(currentState, cmd.redirect.path, result.stdout, cmd.redirect.kind)
+        lastResult = { ...result, stdout: '' }
+      } catch (e) {
+        const message = e instanceof SyscallError ? e.message : String(e)
+        lastResult = { stdout: '', stderr: message, exitCode: 1 }
+      }
     }
   }
 
