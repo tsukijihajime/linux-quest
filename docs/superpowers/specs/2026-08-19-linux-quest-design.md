@@ -34,7 +34,8 @@ VimQuest との関係: ステージローダ・par 導出・進行保存・層�
 - テキスト処理とパイプ: `| > >> grep wc sort uniq head tail cut tr sed awk xargs`
 - 権限: `chmod chown chgrp umask stat id whoami groups`
 - 複数ユーザー・複数グループのモデル（`su` によるログイン切り替えは含まない）
-- setuid・sticky bit の意味と体験
+- sticky bit の意味と体験。setuid はビットの存在のみ扱う（3.2 節参照。
+  効果の検証はプロセスを生成しない今回のスコープの外）
 - 全 24 ステージのカリキュラム
 - ステージ選択画面、進行の永続化、コマンド実行回数による ☆ 評価
 - `↑` `↓` によるコマンド履歴、`Tab` によるパス・コマンド補完
@@ -108,8 +109,8 @@ type KernelState = {
 | `vfs.ts` | inode の生成・パス解決・ツリー操作。**権限を判定しない** |
 | `perm.ts` | アクセス判定。`canRead` `canWrite` `canExecute` `canDelete` |
 | `syscall.ts` | `open` `read` `write` `create` `unlink` `mkdir` `stat` `chmod` `chown` `chgrp` 等。**すべて `perm` を通る** |
-| `parser.ts` | コマンドラインの字句解析（引数分割、クォート、glob、パイプ/リダイレクトの検出） |
-| `shell.ts` | パース結果を解釈し、パイプラインを構成してコマンドを順に実行する |
+| `parser.ts` | コマンドラインの字句解析（引数分割、クォート、パイプ/リダイレクトの検出）。FS 状態に触れない純粋な文字列処理 |
+| `shell.ts` | パース結果を受け取り、glob パターンをファイルシステムに対して展開してからパイプラインを構成して実行する |
 | `commands/*.ts` | 各コマンドの実装。`syscall` の関数だけを呼ぶ |
 
 **コマンドは `vfs` を直接触ってはならない。必ず `syscall` 経由にする。**
@@ -118,9 +119,13 @@ type KernelState = {
 
 ### 3.2 パス解決と権限判定の細則
 
-- パス解決は先頭から 1 階層ずつ行う。**最終要素を除く全ての中間ディレクトリで
-  `x`（実行 = 通過権）を持たなければ `ENOENT` 相当のエラーにする。**
-  中間ディレクトリに `r` があるかどうかは通過に関係しない。
+- パス解決は先頭から 1 階層ずつ行う。**パスの各要素を探すたびに、
+  今いるディレクトリの `x`（実行 = 通過権）を要求する。** これは
+  最終要素の 1 つ前までのディレクトリだけでなく、**最終要素そのものを
+  格納しているディレクトリにも同様にかかる**（`/a/b/c.txt` を開くには
+  `/`・`/a`・`/a/b` の 3 つ全てで `x` が要る）。持っていなければ
+  `ENOENT` 相当のエラーにする。ディレクトリに `r` があるかどうかは
+  通過に関係しない。
 - ディレクトリの中身を列挙する（`ls`）には、そのディレクトリ自身の `r` が要る。
 - ディレクトリの中の名前を**知っていて**開く（`cat dir/file`）には、
   そのディレクトリ自身の `r` は不要で `x` だけで足りる。
@@ -128,14 +133,27 @@ type KernelState = {
 - ファイルを削除・リネームできるかは、**そのファイル自身の権限ではなく
   親ディレクトリの `w` と `x`** で決まる。読み取り専用のファイルでも、
   親ディレクトリに書き込み権があれば削除できる。
-- ファイルの mode・owner・group を変更できるのは、root 相当か
-  **ファイルの所有者本人のみ**。所有者は自分のファイルを読めなくても
-  書けなくても mode を変更できる（自分の権限を自分で戻せる）。
+- `chmod`（mode の変更）は root 相当かファイルの所有者本人のみ行える。
+  所有者は自分のファイルを読めなくても書けなくても mode を変更できる
+  （自分の権限を自分で戻せる）。
+- `chgrp`（グループの変更）は、root 相当なら任意のグループへ、
+  所有者本人なら**自分が所属しているグループへのみ**変更できる。
+  所有していないグループへは所有者であっても変更できない。
+- `chown`（所有者の変更）は **root 相当のみ**行える。実 Unix と同じく、
+  一般ユーザーは自分のファイルの所有者を他人に譲渡できない
+  （ディスク使用量の付け替えを防ぐ仕組みである）。この区別を失うと、
+  「`chown` は所有権の移転であり `chmod` とは別物」というステージ 21 の
+  教材が成立しなくなる。
 - symlink 自体の権限は常に `777` として扱い、実際のアクセス可否は
   解決先（target）の権限で決まる。
-- setuid ビットが立った実行可能ファイルを実行すると、実効ユーザーが
-  ファイルの所有者に切り替わる。今回のスコープでは「実行」は
-  権限チェックの通過可否としてのみ扱い、プロセスは生成しない。
+- setuid ビットは `mode` の一部として保持し、`chmod` で立てたり消したりできる。
+  ただし本来の効果（実行時に実効ユーザーがファイル所有者に切り替わる）は
+  プロセスを生成しない今回のスコープでは検証しようがないため、
+  どのステージも setuid の**効果**を確認する対象にしない。ビットの
+  存在だけを扱う（`ls -l` の 11 文字目に出る、`chmod` で操作できる、
+  という表面的な事実のみ）。効果まで教材にするなら、実効ユーザーを
+  切り替える機構を kernel に新設する判断が要るが、それは今回の
+  スコープを超えるため見送る。
 - sticky bit が立ったディレクトリでは、そのディレクトリの `w` があっても、
   ファイルの所有者か root でなければ削除・リネームできない。
 - `umask` は新規作成物の mode から**引き算する**値であり、
@@ -195,6 +213,7 @@ type Stage = {
   initialFs: FsSnapshot           // 初期のファイルシステム
   users: User[]
   currentUser: string             // users の name を指す
+  umask?: number                  // 省略時は 0o022
   goal: Goal
   solution: string                // 想定解。改行区切りで複数コマンドを表す
 }
@@ -324,7 +343,7 @@ VimQuest の設計で得た教訓をここでは最初から適用する。基�
 | 21 | `chown` `chgrp` と所有権 | ability |
 | 22 | `umask` は引き算である | ability |
 | 23 | sticky bit と `/tmp` | ability |
-| 24 | setuid | ability |
+| 24 | 総合演習: 複数ユーザーで共有するディレクトリの設計 | ability |
 
 18 と 20 が権限側の山場であり、いずれも「失敗の仕方が具体的」という
 このドメインの強みが最も活きる。11 は par（コマンド数）の意義が
@@ -370,10 +389,14 @@ type Progress = {
   本物のシェルより実装が容易である（プロセスや `$PATH` の探索が不要なため）。
 - HUD にステージ名・レッスン文・使えるコマンド一覧・コマンド数 / par を表示する。
 - クリア時に ☆ 評価を表示し、次のステージへ進むか `R` でリトライする。
-- 許可されていないコマンドやフラグを打つと、実行はするがエラーメッセージで
-  「このステージでは `-X` はまだ扱わない」という趣旨を返す
-  （シェルらしさを保つため、VimQuest のようにキー入力自体を弾くのではなく、
-  コマンドの実行結果としてエラーを返す）。
+- 許可されていないコマンドやフラグを含む行は、**実際には実行しない**
+  （ファイルシステムへの副作用を起こさず、コマンド数にも加算しない）。
+  出力欄には「このステージでは `-X` はまだ扱わない」という趣旨の
+  エラーメッセージだけを表示する。VimQuest がキー入力の時点で弾くのに対し、
+  こちらは行が完成した時点（Enter を押した時点）で弾く。1 行が
+  複数のコマンド性質を宣言する単位だからである。判定はパイプライン中の
+  全コマンド・全フラグに対して行い、1 つでも許可されていなければ
+  行全体を実行しない。
 - 配色は VimQuest と同じ gruvbox 系のダークテーマを流用する。
 
 ## 9. テスト戦略
@@ -422,15 +445,20 @@ linux-quest/
   src/
     kernel/
       types.ts
+      parseSolution.ts
       vfs.ts
       perm.ts
       syscall.ts
       parser.ts
+      glob.ts
       shell.ts
       commands/
-        ls.ts
-        cat.ts
-        ...
+        helpers.ts
+        nav.ts       // pwd ls cd cat
+        fsops.ts     // mkdir touch rm rmdir cp mv ln find
+        text1.ts     // grep wc head tail sort uniq
+        text2.ts     // cut tr sed awk xargs
+        perm.ts      // chmod chown chgrp umask stat id whoami groups
     stages/
       stages.json
       types.ts
@@ -447,15 +475,30 @@ linux-quest/
     main.ts
   tests/
     kernel/
+      parseSolution.test.ts
       vfs.test.ts
       perm.test.ts
       syscall.test.ts
       parser.test.ts
+      glob.test.ts
       shell.test.ts
       commands/
-        ...
+        nav.test.ts
+        fsops.test.ts
+        text1.test.ts
+        text2.test.ts
+        perm.test.ts
     stages/
+      loader.test.ts
       solvability.test.ts
+    game/
+      session.test.ts
+      scoring.test.ts
+      progress.test.ts
+    ui/
+      input.test.ts
+      render.test.ts
+      stageSelect.test.ts
   docs/
 ```
 
