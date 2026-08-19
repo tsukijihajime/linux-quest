@@ -6006,6 +6006,17 @@ function main(): void {
 main()
 ```
 
+`src/main.ts` が `import './ui/styles.css'` という副作用インポートを行うため、
+`src/vite-env.d.ts` が無いと `tsc --noEmit` が
+`Cannot find module or type declarations for side-effect import` で失敗する。
+Vite プロジェクトの標準的な補助定義ファイルなので、無ければ作成すること:
+
+`src/vite-env.d.ts`:
+
+```ts
+/// <reference types="vite/client" />
+```
+
 `renderStageSelect` は Task 16 で実装する。このタスクの時点では最小限の
 プレースホルダを `src/ui/stageSelect.ts` に置き、単一のステージへ直接
 入れるようにして動作確認する。
@@ -6067,9 +6078,11 @@ npm run dev
 ```
 
 `alice@quest:/$` のプロンプトが表示され、`cat /a.txt` と打って Enter を
-押すと `hello` が表示されクリア画面になることを確認する。`ls` や
-許可されていないフラグを打つと拒否メッセージが出て実行されないことも
-確認する。
+押すと `hello` が表示されクリア画面になることを確認する。仮ステージの
+`allowedCommands` には `ls` も含まれる（実行できることを確認する側）ので、
+拒否メッセージの確認には許可されていないフラグ（例: `cat -n /a.txt`）を
+使う。「`-n: このステージではまだ使わない`」のようなメッセージが出て
+実行されず、コマンド数も増えないことを確認する。
 
 - [ ] **Step 13: ビルドを確認してコミット**
 
