@@ -317,7 +317,11 @@ export function copyFile(state: KernelState, srcPath: string, dstPath: string): 
     effectiveDstPath = `${normalizePath(state.cwd, dstPath)}/${src.name}`
   }
 
-  // コピー先もシンボリックリンク越しに解決するが（cp はリンク先へ書き込む）、
+  // followSymlink:true で inodeNumber を解決するのは、直後の自己コピー判定
+  // （symlink 経由で自分自身を指している場合の EINVAL）と、symlink がディレクトリを
+  // 指している場合の EISDIR 判定のためだけである。parentInodeNumber/name は
+  // 常にこのパスの最終セグメント（symlink 自身の位置）を指すため、実際の
+  // unlink/link は常にリンク自体を置き換える対象になる（リンク先には書き込まない）。
   // 壊れた/循環したリンクで resolvePath が例外を投げる場合は、isExistingDir と
   // 同じ理由でリンク自体を置き換える通常のコピー先として扱う
   let dst: ResolvedPath
