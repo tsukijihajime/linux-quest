@@ -1,0 +1,31 @@
+:root {
+  --bg: #282828;
+  --fg: #ebdbb2;
+  --accent: #fabd2f;
+  --error: #fb4934;
+  --dim: #928374;
+}
+
+body { background: var(--bg); color: var(--fg); font-family: monospace; }
+
+.game { display: flex; flex-direction: column; height: 100vh; padding: 1rem; box-sizing: border-box; }
+.hud-top { margin-bottom: 0.5rem; }
+.stage-title { font-weight: bold; color: var(--accent); }
+.lesson { color: var(--dim); font-size: 0.9em; }
+.allowed { color: var(--dim); font-size: 0.85em; }
+
+.terminal { flex: 1; overflow-y: auto; display: flex; flex-direction: column; }
+.log { flex: 1; overflow-y: auto; }
+.entry { margin-bottom: 0.3rem; }
+.prompt-line { color: var(--fg); }
+.output { margin: 0; white-space: pre-wrap; word-break: break-all; }
+
+.input-line { display: flex; gap: 0.4rem; }
+.prompt { color: var(--accent); white-space: nowrap; }
+.cmdline { flex: 1; background: transparent; color: var(--fg); border: none; outline: none; font-family: inherit; font-size: inherit; }
+
+.rejected { color: var(--error); }
+.cleared { text-align: center; }
+.stars { font-size: 2rem; color: var(--accent); }
+
+.hud-bottom { color: var(--dim); font-size: 0.85em; }

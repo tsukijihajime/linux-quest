@@ -1,0 +1,16 @@
+[
+  {
+    "id": "tmp-1",
+    "title": "仮ステージ",
+    "lesson": "動作確認用",
+    "allowedCommands": ["cat", "ls"],
+    "allowedFlags": {},
+    "initialFs": [
+      { "path": "/a.txt", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "hello\n" }
+    ],
+    "users": [{ "name": "alice", "uid": 1000, "gid": 1000, "groups": [1000] }],
+    "currentUser": "alice",
+    "goal": { "type": "stdout", "expected": "hello\n" },
+    "solution": "cat /a.txt"
+  }
+]
