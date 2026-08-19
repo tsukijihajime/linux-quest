@@ -321,6 +321,26 @@ describe('renamePath', () => {
     expect(resolvePath(state2, '/ld', { followSymlink: false })).toMatchObject({ name: 'ld' })
     expect(statPath(state2, '/ld', { followSymlink: false }).type).toBe('symlink')
   })
+
+  it('移動先が壊れたシンボリックリンク（リンク先が存在しない）でも、リンク自体を置き換えて成功する', () => {
+    const state = stateWith([
+      { path: '/f.txt', type: 'file', uid: 1000, gid: 1000, mode: 0o644, content: 'x' },
+      { path: '/bl', type: 'symlink', uid: 1000, gid: 1000, mode: 0o777, target: '/nonexistent' },
+    ])
+    const state2 = renamePath(state, '/f.txt', '/bl')
+    expect(statPath(state2, '/bl', { followSymlink: false }).type).not.toBe('symlink')
+    expect(readFile(state2, '/bl')).toBe('x')
+  })
+
+  it('移動先が循環したシンボリックリンクでも、ELOOP にならずリンク自体を置き換えて成功する', () => {
+    const state = stateWith([
+      { path: '/f.txt', type: 'file', uid: 1000, gid: 1000, mode: 0o644, content: 'x' },
+      { path: '/loop', type: 'symlink', uid: 1000, gid: 1000, mode: 0o777, target: '/loop' },
+    ])
+    const state2 = renamePath(state, '/f.txt', '/loop')
+    expect(statPath(state2, '/loop', { followSymlink: false }).type).not.toBe('symlink')
+    expect(readFile(state2, '/loop')).toBe('x')
+  })
 })
 
 describe('rmdir', () => {
@@ -403,6 +423,17 @@ describe('copyFile', () => {
     } catch (e) {
       expect((e as SyscallError).code).toBe('EINVAL')
     }
+  })
+
+  it('コピー先が壊れたシンボリックリンクでも、リンク自体を置き換えて成功する', () => {
+    const state = stateWith([
+      { path: '/f.txt', type: 'file', uid: 1000, gid: 1000, mode: 0o644, content: 'x' },
+      { path: '/bl', type: 'symlink', uid: 1000, gid: 1000, mode: 0o777, target: '/nonexistent' },
+    ])
+    const state2 = copyFile(state, '/f.txt', '/bl')
+    expect(statPath(state2, '/bl', { followSymlink: false }).type).not.toBe('symlink')
+    expect(readFile(state2, '/bl')).toBe('x')
+    expect(readFile(state2, '/f.txt')).toBe('x') // コピー元は残る
   })
 })
 

@@ -212,6 +212,23 @@ function isDescendantInode(fs: FileSystem, ancestorInodeNumber: number, candidat
 }
 
 /**
+ * mv/cp の宛先が「シンボリックリンク越しも含めて既存ディレクトリか」を判定する。
+ * 壊れたシンボリックリンク（`symLink` は作成時にリンク先の存在を検証しないため
+ * 作れてしまう）や循環したシンボリックリンクを `followSymlink: true` で解決
+ * しようとすると `resolvePath` は ENOENT/ELOOP を投げるが、mv/cp の視点では
+ * それは単に「既存ディレクトリではない（＝リンク自体を置き換える通常の
+ * 移動/コピー先として扱ってよい）」というだけなので、ここで例外を握りつぶす。
+ */
+function isExistingDir(state: KernelState, path: string): boolean {
+  try {
+    const probe = resolvePath(state, path, { followSymlink: true })
+    return probe.inodeNumber !== -1 && getInode(state.fs, probe.inodeNumber).type === 'dir'
+  } catch {
+    return false
+  }
+}
+
+/**
  * mv 相当。移動先がシンボリックリンク越しも含めて既存ディレクトリの場合は
  * 「その中へ元の名前のまま移動する」（実 mv の挙動: `mv file dir/` は
  * `dir/file` になる。ディレクトリを別ディレクトリで上書きするのではない）。
@@ -244,8 +261,7 @@ export function renamePath(state: KernelState, oldPath: string, newPath: string)
 
   // 移動先がシンボリックリンク越しも含めて既存ディレクトリなら、その中へ同じ名前で移動する
   let effectiveNewPath = newPath
-  const dstProbe = resolvePath(state, newPath, { followSymlink: true })
-  if (dstProbe.inodeNumber !== -1 && getInode(state.fs, dstProbe.inodeNumber).type === 'dir') {
+  if (isExistingDir(state, newPath)) {
     effectiveNewPath = `${normalizePath(state.cwd, newPath)}/${src.name}`
   }
 
@@ -297,12 +313,19 @@ export function copyFile(state: KernelState, srcPath: string, dstPath: string): 
   if (!canRead(user, srcInode)) throw new SyscallError('EACCES', `${srcPath}: 読み取り権限が無い`)
 
   let effectiveDstPath = dstPath
-  const dstProbe = resolvePath(state, dstPath, { followSymlink: true })
-  if (dstProbe.inodeNumber !== -1 && getInode(state.fs, dstProbe.inodeNumber).type === 'dir') {
+  if (isExistingDir(state, dstPath)) {
     effectiveDstPath = `${normalizePath(state.cwd, dstPath)}/${src.name}`
   }
 
-  const dst = resolvePath(state, effectiveDstPath, { followSymlink: true })
+  // コピー先もシンボリックリンク越しに解決するが（cp はリンク先へ書き込む）、
+  // 壊れた/循環したリンクで resolvePath が例外を投げる場合は、isExistingDir と
+  // 同じ理由でリンク自体を置き換える通常のコピー先として扱う
+  let dst: ResolvedPath
+  try {
+    dst = resolvePath(state, effectiveDstPath, { followSymlink: true })
+  } catch {
+    dst = resolvePath(state, effectiveDstPath, { followSymlink: false })
+  }
   if (dst.inodeNumber === src.inodeNumber) {
     throw new SyscallError('EINVAL', `${effectiveDstPath} と ${srcPath} は同一のファイルである`)
   }
