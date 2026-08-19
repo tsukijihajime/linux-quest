@@ -1,16 +1,760 @@
 [
   {
-    "id": "tmp-1",
-    "title": "仮ステージ",
-    "lesson": "動作確認用",
-    "allowedCommands": ["cat", "ls"],
+    "id": "s01-nav",
+    "title": "1. 今どこにいるか",
+    "lesson": "pwd は現在地、ls は中身、cd は移動。/home/alice/work/reports へ移動し、そこが現在地であることを pwd で表示せよ。",
+    "allowedCommands": ["pwd", "ls", "cd"],
     "allowedFlags": {},
     "initialFs": [
-      { "path": "/a.txt", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "hello\n" }
+      { "path": "/home", "type": "dir", "uid": 0, "gid": 0, "mode": 493 },
+      { "path": "/home/alice", "type": "dir", "uid": 1000, "gid": 1000, "mode": 493 },
+      { "path": "/home/alice/draft.txt", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "下書き\n" },
+      { "path": "/home/alice/work", "type": "dir", "uid": 1000, "gid": 1000, "mode": 493 },
+      { "path": "/home/alice/work/reports", "type": "dir", "uid": 1000, "gid": 1000, "mode": 493 },
+      { "path": "/home/alice/work/reports/q1.txt", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "売上 120\n" }
     ],
     "users": [{ "name": "alice", "uid": 1000, "gid": 1000, "groups": [1000] }],
     "currentUser": "alice",
-    "goal": { "type": "stdout", "expected": "hello\n" },
-    "solution": "cat /a.txt"
+    "goal": { "type": "stdout", "expected": "/home/alice/work/reports\n" },
+    "solution": "cd /home/alice/work/reports\npwd"
+  },
+  {
+    "id": "s02-cat",
+    "title": "2. 中身を読む",
+    "lesson": "cat はファイルの中身を表示する。引数を並べれば順につないで表示する。part1.txt と part2.txt をこの順でつないで表示せよ。",
+    "allowedCommands": ["pwd", "ls", "cd", "cat"],
+    "allowedFlags": {},
+    "initialFs": [
+      { "path": "/home", "type": "dir", "uid": 0, "gid": 0, "mode": 493 },
+      { "path": "/home/alice", "type": "dir", "uid": 1000, "gid": 1000, "mode": 493 },
+      { "path": "/home/alice/notes", "type": "dir", "uid": 1000, "gid": 1000, "mode": 493 },
+      { "path": "/home/alice/notes/part1.txt", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "第1章 はじめに\n" },
+      { "path": "/home/alice/notes/part2.txt", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "第2章 つづき\n" }
+    ],
+    "users": [{ "name": "alice", "uid": 1000, "gid": 1000, "groups": [1000] }],
+    "currentUser": "alice",
+    "goal": { "type": "stdout", "expected": "第1章 はじめに\n第2章 つづき\n" },
+    "solution": "cat /home/alice/notes/part1.txt /home/alice/notes/part2.txt"
+  },
+  {
+    "id": "s03-make",
+    "title": "3. 作って、消す",
+    "lesson": "mkdir でディレクトリ、touch で空ファイルを作る。rm はファイル、rmdir は空のディレクトリを消す。/home/alice に project を作ってその中に空の main.c を置き、junk.txt と trash を片付けよ。",
+    "allowedCommands": ["pwd", "ls", "cd", "cat", "mkdir", "touch", "rm", "rmdir"],
+    "allowedFlags": {},
+    "initialFs": [
+      { "path": "/home", "type": "dir", "uid": 0, "gid": 0, "mode": 493 },
+      { "path": "/home/alice", "type": "dir", "uid": 1000, "gid": 1000, "mode": 493 },
+      { "path": "/home/alice/junk.txt", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "いらない\n" },
+      { "path": "/home/alice/trash", "type": "dir", "uid": 1000, "gid": 1000, "mode": 493 }
+    ],
+    "users": [{ "name": "alice", "uid": 1000, "gid": 1000, "groups": [1000] }],
+    "currentUser": "alice",
+    "goal": {
+      "type": "fs",
+      "expected": [
+        { "path": "/home", "type": "dir", "uid": 0, "gid": 0, "mode": 493 },
+        { "path": "/home/alice", "type": "dir", "uid": 1000, "gid": 1000, "mode": 493 },
+        { "path": "/home/alice/project", "type": "dir", "uid": 1000, "gid": 1000, "mode": 493 },
+        { "path": "/home/alice/project/main.c", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "" }
+      ]
+    },
+    "solution": "mkdir /home/alice/project\ntouch /home/alice/project/main.c\nrm /home/alice/junk.txt\nrmdir /home/alice/trash"
+  },
+  {
+    "id": "s04-copy",
+    "title": "4. 写すと動かす",
+    "lesson": "cp は複製、mv は移動と改名。draft.txt を backup の中へ同じ名前でコピーし、元の draft.txt は final.txt に改名せよ。",
+    "allowedCommands": ["pwd", "ls", "cd", "cat", "mkdir", "touch", "rm", "rmdir", "cp", "mv"],
+    "allowedFlags": {},
+    "initialFs": [
+      { "path": "/home", "type": "dir", "uid": 0, "gid": 0, "mode": 493 },
+      { "path": "/home/alice", "type": "dir", "uid": 1000, "gid": 1000, "mode": 493 },
+      { "path": "/home/alice/backup", "type": "dir", "uid": 1000, "gid": 1000, "mode": 493 },
+      { "path": "/home/alice/draft.txt", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "企画案\n" }
+    ],
+    "users": [{ "name": "alice", "uid": 1000, "gid": 1000, "groups": [1000] }],
+    "currentUser": "alice",
+    "goal": {
+      "type": "fs",
+      "expected": [
+        { "path": "/home", "type": "dir", "uid": 0, "gid": 0, "mode": 493 },
+        { "path": "/home/alice", "type": "dir", "uid": 1000, "gid": 1000, "mode": 493 },
+        { "path": "/home/alice/backup", "type": "dir", "uid": 1000, "gid": 1000, "mode": 493 },
+        { "path": "/home/alice/backup/draft.txt", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "企画案\n" },
+        { "path": "/home/alice/final.txt", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "企画案\n" }
+      ]
+    },
+    "solution": "cp /home/alice/draft.txt /home/alice/backup/draft.txt\nmv /home/alice/draft.txt /home/alice/final.txt"
+  },
+  {
+    "id": "s05-link",
+    "title": "5. 同じ実体、別の名前",
+    "lesson": "ln はハードリンク（同じ実体に別の名前を付ける）、ln -s はシンボリックリンク（パスを指す小さな別物）。data.csv に hard.csv というハードリンクと、soft.csv というシンボリックリンクを作れ。",
+    "allowedCommands": ["pwd", "ls", "cd", "cat", "mkdir", "touch", "rm", "rmdir", "cp", "mv", "ln"],
+    "allowedFlags": { "ln": ["-s"] },
+    "initialFs": [
+      { "path": "/home", "type": "dir", "uid": 0, "gid": 0, "mode": 493 },
+      { "path": "/home/alice", "type": "dir", "uid": 1000, "gid": 1000, "mode": 493 },
+      { "path": "/home/alice/data.csv", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "1,2,3\n" }
+    ],
+    "users": [{ "name": "alice", "uid": 1000, "gid": 1000, "groups": [1000] }],
+    "currentUser": "alice",
+    "goal": {
+      "type": "fs",
+      "expected": [
+        { "path": "/home", "type": "dir", "uid": 0, "gid": 0, "mode": 493 },
+        { "path": "/home/alice", "type": "dir", "uid": 1000, "gid": 1000, "mode": 493 },
+        { "path": "/home/alice/data.csv", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "1,2,3\n" },
+        { "path": "/home/alice/hard.csv", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "1,2,3\n" },
+        { "path": "/home/alice/soft.csv", "type": "symlink", "uid": 1000, "gid": 1000, "mode": 511, "target": "/home/alice/data.csv" }
+      ],
+      "sameInode": [["/home/alice/data.csv", "/home/alice/hard.csv"]]
+    },
+    "solution": "ln /home/alice/data.csv /home/alice/hard.csv\nln -s /home/alice/data.csv /home/alice/soft.csv"
+  },
+  {
+    "id": "s06-find",
+    "title": "6. 名前で探す",
+    "lesson": "find <起点> -name <パターン> は起点の下を再帰的に探し、見つかったパスを表示する。/var/log の下にある .log ファイルを全て列挙せよ。",
+    "allowedCommands": ["pwd", "ls", "cd", "cat", "mkdir", "touch", "rm", "rmdir", "cp", "mv", "ln", "find"],
+    "allowedFlags": { "ln": ["-s"], "find": ["-name"] },
+    "initialFs": [
+      { "path": "/var", "type": "dir", "uid": 0, "gid": 0, "mode": 493 },
+      { "path": "/var/log", "type": "dir", "uid": 0, "gid": 0, "mode": 493 },
+      { "path": "/var/log/README", "type": "file", "uid": 0, "gid": 0, "mode": 420, "content": "ログの置き場\n" },
+      { "path": "/var/log/system.log", "type": "file", "uid": 0, "gid": 0, "mode": 420, "content": "boot ok\n" },
+      { "path": "/var/log/app", "type": "dir", "uid": 0, "gid": 0, "mode": 493 },
+      { "path": "/var/log/app/access.log", "type": "file", "uid": 0, "gid": 0, "mode": 420, "content": "GET /\n" },
+      { "path": "/var/log/app/error.log", "type": "file", "uid": 0, "gid": 0, "mode": 420, "content": "oops\n" },
+      { "path": "/var/log/app/pid", "type": "file", "uid": 0, "gid": 0, "mode": 420, "content": "42\n" }
+    ],
+    "users": [{ "name": "alice", "uid": 1000, "gid": 1000, "groups": [1000] }],
+    "currentUser": "alice",
+    "goal": { "type": "stdout", "expected": "/var/log/app/access.log\n/var/log/app/error.log\n/var/log/system.log\n" },
+    "solution": "find /var/log -name '*.log'"
+  },
+  {
+    "id": "s07-redirect",
+    "title": "7. つなげて渡す",
+    "lesson": "> は出力をファイルへ上書き保存し、>> は末尾に追記する。| は前のコマンドの出力を次のコマンドへ渡す（次のステージから本番）。header.txt の内容で list.txt を作り、その後ろに logs の中の .log ファイル一覧を追記せよ。",
+    "allowedCommands": ["pwd", "ls", "cd", "cat", "mkdir", "touch", "rm", "rmdir", "cp", "mv", "ln", "find"],
+    "allowedFlags": { "ln": ["-s"], "find": ["-name"] },
+    "initialFs": [
+      { "path": "/home", "type": "dir", "uid": 0, "gid": 0, "mode": 493 },
+      { "path": "/home/alice", "type": "dir", "uid": 1000, "gid": 1000, "mode": 493 },
+      { "path": "/home/alice/header.txt", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "== ログ一覧 ==\n" },
+      { "path": "/home/alice/logs", "type": "dir", "uid": 1000, "gid": 1000, "mode": 493 },
+      { "path": "/home/alice/logs/a.log", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "1\n" },
+      { "path": "/home/alice/logs/b.log", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "2\n" },
+      { "path": "/home/alice/logs/memo.txt", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "メモ\n" }
+    ],
+    "users": [{ "name": "alice", "uid": 1000, "gid": 1000, "groups": [1000] }],
+    "currentUser": "alice",
+    "goal": {
+      "type": "fs",
+      "expected": [
+        { "path": "/home", "type": "dir", "uid": 0, "gid": 0, "mode": 493 },
+        { "path": "/home/alice", "type": "dir", "uid": 1000, "gid": 1000, "mode": 493 },
+        { "path": "/home/alice/header.txt", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "== ログ一覧 ==\n" },
+        { "path": "/home/alice/logs", "type": "dir", "uid": 1000, "gid": 1000, "mode": 493 },
+        { "path": "/home/alice/logs/a.log", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "1\n" },
+        { "path": "/home/alice/logs/b.log", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "2\n" },
+        { "path": "/home/alice/logs/memo.txt", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "メモ\n" },
+        { "path": "/home/alice/list.txt", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "== ログ一覧 ==\n/home/alice/logs/a.log\n/home/alice/logs/b.log\n" }
+      ]
+    },
+    "solution": "cat /home/alice/header.txt > /home/alice/list.txt\nfind /home/alice/logs -name '*.log' >> /home/alice/list.txt"
+  },
+  {
+    "id": "s08-grep",
+    "title": "8. 必要な行だけ",
+    "lesson": "grep はパターンに一致する行だけを通す。-v なら一致しない行を通す。grep は 1 ファイルしか取れないので、2 つのログを cat でつないで | で grep に渡し、ERROR の行だけを表示せよ。",
+    "allowedCommands": ["pwd", "ls", "cd", "cat", "mkdir", "touch", "rm", "rmdir", "cp", "mv", "ln", "find", "grep"],
+    "allowedFlags": { "ln": ["-s"], "find": ["-name"], "grep": ["-v"] },
+    "initialFs": [
+      { "path": "/var", "type": "dir", "uid": 0, "gid": 0, "mode": 493 },
+      { "path": "/var/log", "type": "dir", "uid": 0, "gid": 0, "mode": 493 },
+      { "path": "/var/log/web1.log", "type": "file", "uid": 0, "gid": 0, "mode": 420, "content": "INFO start\nERROR disk full\nINFO ok\n" },
+      { "path": "/var/log/web2.log", "type": "file", "uid": 0, "gid": 0, "mode": 420, "content": "ERROR timeout\nINFO done\n" }
+    ],
+    "users": [{ "name": "alice", "uid": 1000, "gid": 1000, "groups": [1000] }],
+    "currentUser": "alice",
+    "goal": { "type": "stdout", "expected": "ERROR disk full\nERROR timeout\n" },
+    "solution": "cat /var/log/web1.log /var/log/web2.log | grep ERROR"
+  },
+  {
+    "id": "s09-count",
+    "title": "9. 数えて並べる",
+    "lesson": "wc は行数・語数・文字数、head と tail は先頭と末尾、sort は並べ替え（-r で逆順、-n で数値順）、uniq -c は隣り合う重複をまとめて件数を付ける。visits.txt から「訪問回数 名前」を回数の多い順に並べ、上位 2 件だけ表示せよ。",
+    "allowedCommands": ["pwd", "ls", "cd", "cat", "mkdir", "touch", "rm", "rmdir", "cp", "mv", "ln", "find", "grep", "wc", "head", "tail", "sort", "uniq"],
+    "allowedFlags": {
+      "ln": ["-s"],
+      "find": ["-name"],
+      "grep": ["-v"],
+      "wc": ["-l", "-w"],
+      "head": ["-n"],
+      "tail": ["-n"],
+      "sort": ["-r", "-n"],
+      "uniq": ["-c"]
+    },
+    "initialFs": [
+      { "path": "/home", "type": "dir", "uid": 0, "gid": 0, "mode": 493 },
+      { "path": "/home/alice", "type": "dir", "uid": 1000, "gid": 1000, "mode": 493 },
+      { "path": "/home/alice/visits.txt", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "bob\nalice\nbob\ncarol\nalice\nbob\n" }
+    ],
+    "users": [{ "name": "alice", "uid": 1000, "gid": 1000, "groups": [1000] }],
+    "currentUser": "alice",
+    "goal": { "type": "stdout", "expected": "3 bob\n2 alice\n" },
+    "solution": "sort /home/alice/visits.txt | uniq -c | sort -r | head -n 2"
+  },
+  {
+    "id": "s10-cut",
+    "title": "10. 列を切り出す",
+    "lesson": "cut -d <区切り> -f <列番号> は行を区切って指定の列だけ取り出す。tr は文字を置き換える（tr a-z A-Z で小文字を大文字に）。users.csv の 1 列目（ユーザー名）を大文字で表示せよ。",
+    "allowedCommands": ["pwd", "ls", "cd", "cat", "mkdir", "touch", "rm", "rmdir", "cp", "mv", "ln", "find", "grep", "wc", "head", "tail", "sort", "uniq", "cut", "tr"],
+    "allowedFlags": {
+      "ln": ["-s"],
+      "find": ["-name"],
+      "grep": ["-v"],
+      "wc": ["-l", "-w"],
+      "head": ["-n"],
+      "tail": ["-n"],
+      "sort": ["-r", "-n"],
+      "uniq": ["-c"],
+      "cut": ["-d", "-f"]
+    },
+    "initialFs": [
+      { "path": "/home", "type": "dir", "uid": 0, "gid": 0, "mode": 493 },
+      { "path": "/home/alice", "type": "dir", "uid": 1000, "gid": 1000, "mode": 493 },
+      { "path": "/home/alice/users.csv", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "alice:1000:dev\nbob:1001:ops\ncarol:1002:dev\n" }
+    ],
+    "users": [{ "name": "alice", "uid": 1000, "gid": 1000, "groups": [1000] }],
+    "currentUser": "alice",
+    "goal": { "type": "stdout", "expected": "ALICE\nBOB\nCAROL\n" },
+    "solution": "cut -d : -f 1 /home/alice/users.csv | tr a-z A-Z"
+  },
+  {
+    "id": "s11-xargs",
+    "title": "11. まとめて渡す",
+    "lesson": "xargs は前のコマンドが出した各行を、後ろのコマンドの引数にして繰り返し実行する。build の .o と tmp の .tmp を消せ。1 つずつ rm すれば 5 コマンド、find と xargs を組み合わせれば 2 コマンドで済む。",
+    "allowedCommands": ["pwd", "ls", "cd", "cat", "mkdir", "touch", "rm", "rmdir", "cp", "mv", "ln", "find", "grep", "wc", "head", "tail", "sort", "uniq", "cut", "tr", "xargs"],
+    "allowedFlags": {
+      "ln": ["-s"],
+      "find": ["-name"],
+      "grep": ["-v"],
+      "wc": ["-l", "-w"],
+      "head": ["-n"],
+      "tail": ["-n"],
+      "sort": ["-r", "-n"],
+      "uniq": ["-c"],
+      "cut": ["-d", "-f"]
+    },
+    "initialFs": [
+      { "path": "/home", "type": "dir", "uid": 0, "gid": 0, "mode": 493 },
+      { "path": "/home/alice", "type": "dir", "uid": 1000, "gid": 1000, "mode": 493 },
+      { "path": "/home/alice/build", "type": "dir", "uid": 1000, "gid": 1000, "mode": 493 },
+      { "path": "/home/alice/build/a.o", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "obj\n" },
+      { "path": "/home/alice/build/b.o", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "obj\n" },
+      { "path": "/home/alice/build/c.o", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "obj\n" },
+      { "path": "/home/alice/build/main.c", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "int main(){}\n" },
+      { "path": "/home/alice/tmp", "type": "dir", "uid": 1000, "gid": 1000, "mode": 493 },
+      { "path": "/home/alice/tmp/x.tmp", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "x\n" },
+      { "path": "/home/alice/tmp/y.tmp", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "y\n" },
+      { "path": "/home/alice/tmp/notes.txt", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "メモ\n" }
+    ],
+    "users": [{ "name": "alice", "uid": 1000, "gid": 1000, "groups": [1000] }],
+    "currentUser": "alice",
+    "goal": {
+      "type": "fs",
+      "expected": [
+        { "path": "/home", "type": "dir", "uid": 0, "gid": 0, "mode": 493 },
+        { "path": "/home/alice", "type": "dir", "uid": 1000, "gid": 1000, "mode": 493 },
+        { "path": "/home/alice/build", "type": "dir", "uid": 1000, "gid": 1000, "mode": 493 },
+        { "path": "/home/alice/build/main.c", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "int main(){}\n" },
+        { "path": "/home/alice/tmp", "type": "dir", "uid": 1000, "gid": 1000, "mode": 493 },
+        { "path": "/home/alice/tmp/notes.txt", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "メモ\n" }
+      ]
+    },
+    "solution": "find /home/alice/build -name '*.o' | xargs rm\nfind /home/alice/tmp -name '*.tmp' | xargs rm"
+  },
+  {
+    "id": "s12-sed",
+    "title": "12. 置き換える",
+    "lesson": "sed 's/古い/新しい/' は各行の最初の一致だけを置き換え、末尾に g を付けると行内の全ての一致を置き換える。app.conf のポート 8080 を 9090 に、warn を全て ok に直した内容を表示せよ（ファイル自体は書き換えない）。",
+    "allowedCommands": ["pwd", "ls", "cd", "cat", "mkdir", "touch", "rm", "rmdir", "cp", "mv", "ln", "find", "grep", "wc", "head", "tail", "sort", "uniq", "cut", "tr", "xargs", "sed"],
+    "allowedFlags": {
+      "ln": ["-s"],
+      "find": ["-name"],
+      "grep": ["-v"],
+      "wc": ["-l", "-w"],
+      "head": ["-n"],
+      "tail": ["-n"],
+      "sort": ["-r", "-n"],
+      "uniq": ["-c"],
+      "cut": ["-d", "-f"]
+    },
+    "initialFs": [
+      { "path": "/home", "type": "dir", "uid": 0, "gid": 0, "mode": 493 },
+      { "path": "/home/alice", "type": "dir", "uid": 1000, "gid": 1000, "mode": 493 },
+      { "path": "/home/alice/app.conf", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "host=localhost\nport=8080\nlevel=warn warn\n" }
+    ],
+    "users": [{ "name": "alice", "uid": 1000, "gid": 1000, "groups": [1000] }],
+    "currentUser": "alice",
+    "goal": { "type": "stdout", "expected": "host=localhost\nport=9090\nlevel=ok ok\n" },
+    "solution": "sed s/8080/9090/ /home/alice/app.conf | sed s/warn/ok/g"
+  },
+  {
+    "id": "s13-awk",
+    "title": "13. 列を並べ替える",
+    "lesson": "awk は行をフィールドに分けて $1 $2 … で参照する。-F で区切り文字を指定する。team.csv を「グループ ユーザー名」の順に並べて表示せよ。",
+    "allowedCommands": ["pwd", "ls", "cd", "cat", "mkdir", "touch", "rm", "rmdir", "cp", "mv", "ln", "find", "grep", "wc", "head", "tail", "sort", "uniq", "cut", "tr", "xargs", "sed", "awk"],
+    "allowedFlags": {
+      "ln": ["-s"],
+      "find": ["-name"],
+      "grep": ["-v"],
+      "wc": ["-l", "-w"],
+      "head": ["-n"],
+      "tail": ["-n"],
+      "sort": ["-r", "-n"],
+      "uniq": ["-c"],
+      "cut": ["-d", "-f"],
+      "awk": ["-F"]
+    },
+    "initialFs": [
+      { "path": "/home", "type": "dir", "uid": 0, "gid": 0, "mode": 493 },
+      { "path": "/home/alice", "type": "dir", "uid": 1000, "gid": 1000, "mode": 493 },
+      { "path": "/home/alice/team.csv", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "alice:1000:dev\nbob:1001:ops\ncarol:1002:dev\n" }
+    ],
+    "users": [{ "name": "alice", "uid": 1000, "gid": 1000, "groups": [1000] }],
+    "currentUser": "alice",
+    "goal": { "type": "stdout", "expected": "dev alice\nops bob\ndev carol\n" },
+    "solution": "awk -F : '{print $3, $1}' /home/alice/team.csv"
+  },
+  {
+    "id": "s14-whoami",
+    "title": "14. 自分は誰か",
+    "lesson": "権限の話に入る前に自分の身分証を確認する。whoami は名前、groups は所属グループ、id は uid・gid・所属グループをまとめて表示する。id で自分の身分を表示せよ。",
+    "allowedCommands": ["pwd", "ls", "cd", "cat", "mkdir", "touch", "rm", "rmdir", "cp", "mv", "ln", "find", "grep", "wc", "head", "tail", "sort", "uniq", "cut", "tr", "xargs", "sed", "awk", "id", "whoami", "groups"],
+    "allowedFlags": {
+      "ln": ["-s"],
+      "find": ["-name"],
+      "grep": ["-v"],
+      "wc": ["-l", "-w"],
+      "head": ["-n"],
+      "tail": ["-n"],
+      "sort": ["-r", "-n"],
+      "uniq": ["-c"],
+      "cut": ["-d", "-f"],
+      "awk": ["-F"]
+    },
+    "initialFs": [
+      { "path": "/home", "type": "dir", "uid": 0, "gid": 0, "mode": 493 },
+      { "path": "/home/alice", "type": "dir", "uid": 1000, "gid": 1000, "mode": 493 },
+      { "path": "/home/alice/memo.txt", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "dev グループに入れてもらった\n" }
+    ],
+    "users": [
+      { "name": "alice", "uid": 1000, "gid": 1000, "groups": [1000, 2000] },
+      { "name": "bob", "uid": 1001, "gid": 1001, "groups": [1001, 2000] }
+    ],
+    "currentUser": "alice",
+    "goal": { "type": "stdout", "expected": "uid=1000(alice) gid=1000 groups=1000,2000\n" },
+    "solution": "id"
+  },
+  {
+    "id": "s15-lsl",
+    "title": "15. 10 文字を読む",
+    "lesson": "ls -l の先頭 10 文字は「種類 + 所有者 rwx + グループ rwx + その他 rwx」である。-rw-rw-r-- はファイルで、所有者とグループが読み書きでき、その他は読むだけ。stat でも同じ情報が見られる。share の中から「グループも書き込める」ファイルの行だけを表示せよ。",
+    "allowedCommands": ["pwd", "ls", "cd", "cat", "mkdir", "touch", "rm", "rmdir", "cp", "mv", "ln", "find", "grep", "wc", "head", "tail", "sort", "uniq", "cut", "tr", "xargs", "sed", "awk", "id", "whoami", "groups", "stat"],
+    "allowedFlags": {
+      "ls": ["-l"],
+      "ln": ["-s"],
+      "find": ["-name"],
+      "grep": ["-v"],
+      "wc": ["-l", "-w"],
+      "head": ["-n"],
+      "tail": ["-n"],
+      "sort": ["-r", "-n"],
+      "uniq": ["-c"],
+      "cut": ["-d", "-f"],
+      "awk": ["-F"]
+    },
+    "initialFs": [
+      { "path": "/home", "type": "dir", "uid": 0, "gid": 0, "mode": 493 },
+      { "path": "/home/alice", "type": "dir", "uid": 1000, "gid": 1000, "mode": 493 },
+      { "path": "/home/alice/share", "type": "dir", "uid": 1000, "gid": 1000, "mode": 493 },
+      { "path": "/home/alice/share/notes.txt", "type": "file", "uid": 1000, "gid": 1000, "mode": 436, "content": "共有メモ\n" },
+      { "path": "/home/alice/share/plan.txt", "type": "file", "uid": 1000, "gid": 1000, "mode": 436, "content": "計画\n" },
+      { "path": "/home/alice/share/report.txt", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "報告\n" },
+      { "path": "/home/alice/share/run.sh", "type": "file", "uid": 1000, "gid": 1000, "mode": 493, "content": "echo hi\n" },
+      { "path": "/home/alice/share/secret.txt", "type": "file", "uid": 1000, "gid": 1000, "mode": 384, "content": "秘密\n" }
+    ],
+    "users": [{ "name": "alice", "uid": 1000, "gid": 1000, "groups": [1000] }],
+    "currentUser": "alice",
+    "goal": { "type": "stdout", "expected": "-rw-rw-r-- 1000:1000 notes.txt\n-rw-rw-r-- 1000:1000 plan.txt\n" },
+    "solution": "ls -l /home/alice/share | grep ^-rw-rw-"
+  },
+  {
+    "id": "s16-chmod-num",
+    "title": "16. 数字で権限を渡す",
+    "lesson": "chmod の 3 桁は「所有者・グループ・その他」で、r=4 w=2 x=1 の足し算である。644 は rw-r--r--、666 は rw-rw-rw-。bob（別のグループ）に readme.txt は読ませるだけ、inbox.txt は読み書きさせよ。",
+    "allowedCommands": ["pwd", "ls", "cd", "cat", "mkdir", "touch", "rm", "rmdir", "cp", "mv", "ln", "find", "grep", "wc", "head", "tail", "sort", "uniq", "cut", "tr", "xargs", "sed", "awk", "id", "whoami", "groups", "stat", "chmod"],
+    "allowedFlags": {
+      "ls": ["-l"],
+      "ln": ["-s"],
+      "find": ["-name"],
+      "grep": ["-v"],
+      "wc": ["-l", "-w"],
+      "head": ["-n"],
+      "tail": ["-n"],
+      "sort": ["-r", "-n"],
+      "uniq": ["-c"],
+      "cut": ["-d", "-f"],
+      "awk": ["-F"]
+    },
+    "initialFs": [
+      { "path": "/home", "type": "dir", "uid": 0, "gid": 0, "mode": 493 },
+      { "path": "/home/alice", "type": "dir", "uid": 1000, "gid": 1000, "mode": 493 },
+      { "path": "/home/alice/pub", "type": "dir", "uid": 1000, "gid": 1000, "mode": 493 },
+      { "path": "/home/alice/pub/inbox.txt", "type": "file", "uid": 1000, "gid": 1000, "mode": 384, "content": "ここに書いて\n" },
+      { "path": "/home/alice/pub/readme.txt", "type": "file", "uid": 1000, "gid": 1000, "mode": 384, "content": "読んでね\n" }
+    ],
+    "users": [
+      { "name": "alice", "uid": 1000, "gid": 1000, "groups": [1000] },
+      { "name": "bob", "uid": 1001, "gid": 1001, "groups": [1001] }
+    ],
+    "currentUser": "alice",
+    "goal": {
+      "type": "ability",
+      "checks": [
+        { "user": "bob", "path": "/home/alice/pub/readme.txt", "can": ["read"], "cannot": ["write"] },
+        { "user": "bob", "path": "/home/alice/pub/inbox.txt", "can": ["read", "write"], "cannot": [] }
+      ]
+    },
+    "solution": "chmod 644 /home/alice/pub/readme.txt\nchmod 666 /home/alice/pub/inbox.txt"
+  },
+  {
+    "id": "s17-chmod-sym",
+    "title": "17. 記号で足し引きする",
+    "lesson": "chmod は u（所有者）g（グループ）o（その他）a（全員）に対し + - = で権限を足し引きできる。今の値を覚えなくても「グループに書き込みを足す」「その他から読みを外す」と書ける。plan.txt は dev グループの bob が書き込めるようにし、secret.txt は dev の bob だけが読めて carol には読めないようにせよ。",
+    "allowedCommands": ["pwd", "ls", "cd", "cat", "mkdir", "touch", "rm", "rmdir", "cp", "mv", "ln", "find", "grep", "wc", "head", "tail", "sort", "uniq", "cut", "tr", "xargs", "sed", "awk", "id", "whoami", "groups", "stat", "chmod"],
+    "allowedFlags": {
+      "ls": ["-l"],
+      "ln": ["-s"],
+      "find": ["-name"],
+      "grep": ["-v"],
+      "wc": ["-l", "-w"],
+      "head": ["-n"],
+      "tail": ["-n"],
+      "sort": ["-r", "-n"],
+      "uniq": ["-c"],
+      "cut": ["-d", "-f"],
+      "awk": ["-F"]
+    },
+    "initialFs": [
+      { "path": "/home", "type": "dir", "uid": 0, "gid": 0, "mode": 493 },
+      { "path": "/home/alice", "type": "dir", "uid": 1000, "gid": 1000, "mode": 493 },
+      { "path": "/home/alice/team", "type": "dir", "uid": 1000, "gid": 2000, "mode": 493 },
+      { "path": "/home/alice/team/plan.txt", "type": "file", "uid": 1000, "gid": 2000, "mode": 416, "content": "計画\n" },
+      { "path": "/home/alice/team/secret.txt", "type": "file", "uid": 1000, "gid": 2000, "mode": 420, "content": "社外秘\n" }
+    ],
+    "users": [
+      { "name": "alice", "uid": 1000, "gid": 1000, "groups": [1000, 2000] },
+      { "name": "bob", "uid": 1001, "gid": 1001, "groups": [1001, 2000] },
+      { "name": "carol", "uid": 1002, "gid": 1002, "groups": [1002] }
+    ],
+    "currentUser": "alice",
+    "goal": {
+      "type": "ability",
+      "checks": [
+        { "user": "bob", "path": "/home/alice/team/plan.txt", "can": ["read", "write"], "cannot": [] },
+        { "user": "bob", "path": "/home/alice/team/secret.txt", "can": ["read"], "cannot": ["write"] },
+        { "user": "carol", "path": "/home/alice/team/secret.txt", "can": [], "cannot": ["read"] }
+      ]
+    },
+    "solution": "chmod g+w /home/alice/team/plan.txt\nchmod o-r /home/alice/team/secret.txt"
+  },
+  {
+    "id": "s18-traverse",
+    "title": "18. 通れるけど見えない",
+    "lesson": "ディレクトリの x は「実行」ではなく「通り抜けてよいか」である。r があっても x が無ければ、名前は見えるのに中のファイルを開けない。逆に x だけあれば、一覧は取れないが名前を知っているファイルは開ける。openlist は bob に一覧だけ見せて中は開かせず、hidden は一覧を隠したまま secret.txt を開けるようにせよ。",
+    "allowedCommands": ["pwd", "ls", "cd", "cat", "mkdir", "touch", "rm", "rmdir", "cp", "mv", "ln", "find", "grep", "wc", "head", "tail", "sort", "uniq", "cut", "tr", "xargs", "sed", "awk", "id", "whoami", "groups", "stat", "chmod"],
+    "allowedFlags": {
+      "ls": ["-l"],
+      "ln": ["-s"],
+      "find": ["-name"],
+      "grep": ["-v"],
+      "wc": ["-l", "-w"],
+      "head": ["-n"],
+      "tail": ["-n"],
+      "sort": ["-r", "-n"],
+      "uniq": ["-c"],
+      "cut": ["-d", "-f"],
+      "awk": ["-F"]
+    },
+    "initialFs": [
+      { "path": "/home", "type": "dir", "uid": 0, "gid": 0, "mode": 493 },
+      { "path": "/home/alice", "type": "dir", "uid": 1000, "gid": 1000, "mode": 493 },
+      { "path": "/home/alice/hidden", "type": "dir", "uid": 1000, "gid": 1000, "mode": 493 },
+      { "path": "/home/alice/hidden/secret.txt", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "1234\n" },
+      { "path": "/home/alice/openlist", "type": "dir", "uid": 1000, "gid": 1000, "mode": 493 },
+      { "path": "/home/alice/openlist/list.txt", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "目録\n" }
+    ],
+    "users": [
+      { "name": "alice", "uid": 1000, "gid": 1000, "groups": [1000] },
+      { "name": "bob", "uid": 1001, "gid": 1001, "groups": [1001] }
+    ],
+    "currentUser": "alice",
+    "goal": {
+      "type": "ability",
+      "checks": [
+        { "user": "bob", "path": "/home/alice/openlist", "can": ["read"], "cannot": ["execute"] },
+        { "user": "bob", "path": "/home/alice/openlist/list.txt", "can": [], "cannot": ["read"] },
+        { "user": "bob", "path": "/home/alice/hidden", "can": ["execute"], "cannot": ["read"] },
+        { "user": "bob", "path": "/home/alice/hidden/secret.txt", "can": ["read"], "cannot": [] }
+      ]
+    },
+    "solution": "chmod 744 /home/alice/openlist\nchmod 711 /home/alice/hidden"
+  },
+  {
+    "id": "s19-chain",
+    "title": "19. 途中の一枚が閉じていると",
+    "lesson": "ファイルへ辿り着くには、途中の全てのディレクトリに x が要る。r は「名前を並べる権利」であって「通る権利」ではない。mail と boxes の一覧は bob に見せないまま、bob が note.txt だけは開けるようにせよ。",
+    "allowedCommands": ["pwd", "ls", "cd", "cat", "mkdir", "touch", "rm", "rmdir", "cp", "mv", "ln", "find", "grep", "wc", "head", "tail", "sort", "uniq", "cut", "tr", "xargs", "sed", "awk", "id", "whoami", "groups", "stat", "chmod"],
+    "allowedFlags": {
+      "ls": ["-l"],
+      "ln": ["-s"],
+      "find": ["-name"],
+      "grep": ["-v"],
+      "wc": ["-l", "-w"],
+      "head": ["-n"],
+      "tail": ["-n"],
+      "sort": ["-r", "-n"],
+      "uniq": ["-c"],
+      "cut": ["-d", "-f"],
+      "awk": ["-F"]
+    },
+    "initialFs": [
+      { "path": "/home", "type": "dir", "uid": 0, "gid": 0, "mode": 493 },
+      { "path": "/home/alice", "type": "dir", "uid": 1000, "gid": 1000, "mode": 493 },
+      { "path": "/home/alice/mail", "type": "dir", "uid": 1000, "gid": 1000, "mode": 488 },
+      { "path": "/home/alice/mail/boxes", "type": "dir", "uid": 1000, "gid": 1000, "mode": 448 },
+      { "path": "/home/alice/mail/boxes/note.txt", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "16 時に集合\n" }
+    ],
+    "users": [
+      { "name": "alice", "uid": 1000, "gid": 1000, "groups": [1000] },
+      { "name": "bob", "uid": 1001, "gid": 1001, "groups": [1001] }
+    ],
+    "currentUser": "alice",
+    "goal": {
+      "type": "ability",
+      "checks": [
+        { "user": "bob", "path": "/home/alice/mail", "can": ["execute"], "cannot": ["read"] },
+        { "user": "bob", "path": "/home/alice/mail/boxes", "can": ["execute"], "cannot": ["read"] },
+        { "user": "bob", "path": "/home/alice/mail/boxes/note.txt", "can": ["read"], "cannot": [] }
+      ]
+    },
+    "solution": "chmod 711 /home/alice/mail\nchmod 711 /home/alice/mail/boxes"
+  },
+  {
+    "id": "s20-parent-w",
+    "title": "20. 消せるかは親が決める",
+    "lesson": "ファイルを消す権利は、そのファイルの mode ではなく親ディレクトリの w（と x）で決まる。読み取り専用のファイルでも、親が書けるなら消せてしまう。inbox は dev グループの bob が中身を消せるようにし、locked の keep.txt は bob が書き換えられるが消せない状態にせよ。",
+    "allowedCommands": ["pwd", "ls", "cd", "cat", "mkdir", "touch", "rm", "rmdir", "cp", "mv", "ln", "find", "grep", "wc", "head", "tail", "sort", "uniq", "cut", "tr", "xargs", "sed", "awk", "id", "whoami", "groups", "stat", "chmod"],
+    "allowedFlags": {
+      "ls": ["-l"],
+      "ln": ["-s"],
+      "find": ["-name"],
+      "grep": ["-v"],
+      "wc": ["-l", "-w"],
+      "head": ["-n"],
+      "tail": ["-n"],
+      "sort": ["-r", "-n"],
+      "uniq": ["-c"],
+      "cut": ["-d", "-f"],
+      "awk": ["-F"]
+    },
+    "initialFs": [
+      { "path": "/home", "type": "dir", "uid": 0, "gid": 0, "mode": 493 },
+      { "path": "/home/alice", "type": "dir", "uid": 1000, "gid": 1000, "mode": 493 },
+      { "path": "/home/alice/inbox", "type": "dir", "uid": 1000, "gid": 2000, "mode": 488 },
+      { "path": "/home/alice/inbox/old.txt", "type": "file", "uid": 1000, "gid": 1000, "mode": 292, "content": "古い連絡\n" },
+      { "path": "/home/alice/locked", "type": "dir", "uid": 1000, "gid": 1000, "mode": 493 },
+      { "path": "/home/alice/locked/keep.txt", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "保存版\n" }
+    ],
+    "users": [
+      { "name": "alice", "uid": 1000, "gid": 1000, "groups": [1000, 2000] },
+      { "name": "bob", "uid": 1001, "gid": 1001, "groups": [1001, 2000] }
+    ],
+    "currentUser": "alice",
+    "goal": {
+      "type": "ability",
+      "checks": [
+        { "user": "bob", "path": "/home/alice/inbox/old.txt", "can": ["delete"], "cannot": ["write"] },
+        { "user": "bob", "path": "/home/alice/locked/keep.txt", "can": ["read", "write"], "cannot": ["delete"] }
+      ]
+    },
+    "solution": "chmod g+w /home/alice/inbox\nchmod 666 /home/alice/locked/keep.txt"
+  },
+  {
+    "id": "s21-chown",
+    "title": "21. 持ち主を変える",
+    "lesson": "chown は所有者を変える（root だけができる）。chgrp はグループを変える。所有者になれば所有者ビットが効き、グループが変われば集団の権限が効く。root として、report.txt を alice のものにし、incoming を dev グループのものにせよ。",
+    "allowedCommands": ["pwd", "ls", "cd", "cat", "mkdir", "touch", "rm", "rmdir", "cp", "mv", "ln", "find", "grep", "wc", "head", "tail", "sort", "uniq", "cut", "tr", "xargs", "sed", "awk", "id", "whoami", "groups", "stat", "chmod", "chown", "chgrp"],
+    "allowedFlags": {
+      "ls": ["-l"],
+      "ln": ["-s"],
+      "find": ["-name"],
+      "grep": ["-v"],
+      "wc": ["-l", "-w"],
+      "head": ["-n"],
+      "tail": ["-n"],
+      "sort": ["-r", "-n"],
+      "uniq": ["-c"],
+      "cut": ["-d", "-f"],
+      "awk": ["-F"]
+    },
+    "initialFs": [
+      { "path": "/srv", "type": "dir", "uid": 0, "gid": 0, "mode": 493 },
+      { "path": "/srv/incoming", "type": "dir", "uid": 0, "gid": 0, "mode": 505 },
+      { "path": "/srv/incoming/report.txt", "type": "file", "uid": 0, "gid": 0, "mode": 416, "content": "月次報告\n" }
+    ],
+    "users": [
+      { "name": "root", "uid": 0, "gid": 0, "groups": [0] },
+      { "name": "alice", "uid": 1000, "gid": 1000, "groups": [1000] },
+      { "name": "bob", "uid": 1001, "gid": 1001, "groups": [1001, 2000] }
+    ],
+    "currentUser": "root",
+    "goal": {
+      "type": "ability",
+      "checks": [
+        { "user": "alice", "path": "/srv/incoming/report.txt", "can": ["read", "write"], "cannot": ["delete"] },
+        { "user": "bob", "path": "/srv/incoming/report.txt", "can": ["delete"], "cannot": ["read"] }
+      ]
+    },
+    "solution": "chown alice /srv/incoming/report.txt\nchgrp 2000 /srv/incoming"
+  },
+  {
+    "id": "s22-umask",
+    "title": "22. umask は引き算",
+    "lesson": "新しく作るファイルの mode は 666 から umask を引いた値になる（ディレクトリは 777 から）。umask 022 なら 644、umask 007 なら 660。alice のグループは dev なので、これから作る team.txt を dev の bob が読み書きでき、carol には触れないようにせよ。",
+    "allowedCommands": ["pwd", "ls", "cd", "cat", "mkdir", "touch", "rm", "rmdir", "cp", "mv", "ln", "find", "grep", "wc", "head", "tail", "sort", "uniq", "cut", "tr", "xargs", "sed", "awk", "id", "whoami", "groups", "stat", "chmod", "chown", "chgrp", "umask"],
+    "allowedFlags": {
+      "ls": ["-l"],
+      "ln": ["-s"],
+      "find": ["-name"],
+      "grep": ["-v"],
+      "wc": ["-l", "-w"],
+      "head": ["-n"],
+      "tail": ["-n"],
+      "sort": ["-r", "-n"],
+      "uniq": ["-c"],
+      "cut": ["-d", "-f"],
+      "awk": ["-F"]
+    },
+    "initialFs": [
+      { "path": "/home", "type": "dir", "uid": 0, "gid": 0, "mode": 493 },
+      { "path": "/home/alice", "type": "dir", "uid": 1000, "gid": 2000, "mode": 493 },
+      { "path": "/home/alice/share", "type": "dir", "uid": 1000, "gid": 2000, "mode": 505 },
+      { "path": "/home/alice/share/readme.txt", "type": "file", "uid": 1000, "gid": 2000, "mode": 420, "content": "共有の作業場\n" }
+    ],
+    "users": [
+      { "name": "alice", "uid": 1000, "gid": 2000, "groups": [2000] },
+      { "name": "bob", "uid": 1001, "gid": 1001, "groups": [1001, 2000] },
+      { "name": "carol", "uid": 1002, "gid": 1002, "groups": [1002] }
+    ],
+    "currentUser": "alice",
+    "goal": {
+      "type": "ability",
+      "checks": [
+        { "user": "bob", "path": "/home/alice/share/team.txt", "can": ["read", "write"], "cannot": [] },
+        { "user": "carol", "path": "/home/alice/share/team.txt", "can": [], "cannot": ["read", "write"] }
+      ]
+    },
+    "solution": "umask 007\ntouch /home/alice/share/team.txt"
+  },
+  {
+    "id": "s23-sticky",
+    "title": "23. 全員が書ける場所の作法",
+    "lesson": "/tmp は誰でも書けるが、それでは他人のファイルまで消せてしまう。ディレクトリに sticky bit（先頭の 1、ls -l では最後が t）を立てると、削除できるのは自分のファイルだけになる。root として /tmp をその状態にせよ。",
+    "allowedCommands": ["pwd", "ls", "cd", "cat", "mkdir", "touch", "rm", "rmdir", "cp", "mv", "ln", "find", "grep", "wc", "head", "tail", "sort", "uniq", "cut", "tr", "xargs", "sed", "awk", "id", "whoami", "groups", "stat", "chmod", "chown", "chgrp", "umask"],
+    "allowedFlags": {
+      "ls": ["-l"],
+      "ln": ["-s"],
+      "find": ["-name"],
+      "grep": ["-v"],
+      "wc": ["-l", "-w"],
+      "head": ["-n"],
+      "tail": ["-n"],
+      "sort": ["-r", "-n"],
+      "uniq": ["-c"],
+      "cut": ["-d", "-f"],
+      "awk": ["-F"]
+    },
+    "initialFs": [
+      { "path": "/tmp", "type": "dir", "uid": 0, "gid": 0, "mode": 511 },
+      { "path": "/tmp/alice-memo.txt", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "alice の下書き\n" },
+      { "path": "/tmp/bob-memo.txt", "type": "file", "uid": 1001, "gid": 1001, "mode": 420, "content": "bob の下書き\n" }
+    ],
+    "users": [
+      { "name": "root", "uid": 0, "gid": 0, "groups": [0] },
+      { "name": "alice", "uid": 1000, "gid": 1000, "groups": [1000] },
+      { "name": "bob", "uid": 1001, "gid": 1001, "groups": [1001] }
+    ],
+    "currentUser": "root",
+    "goal": {
+      "type": "ability",
+      "checks": [
+        { "user": "alice", "path": "/tmp/alice-memo.txt", "can": ["delete"], "cannot": [] },
+        { "user": "alice", "path": "/tmp/bob-memo.txt", "can": [], "cannot": ["delete"] },
+        { "user": "bob", "path": "/tmp/bob-memo.txt", "can": ["delete"], "cannot": [] },
+        { "user": "bob", "path": "/tmp/alice-memo.txt", "can": [], "cannot": ["delete"] }
+      ]
+    },
+    "solution": "chmod 1777 /tmp"
+  },
+  {
+    "id": "s24-shared",
+    "title": "24. 共同作業場を設計する",
+    "lesson": "総合演習。dev グループの alice と bob が自由に読み書きでき、互いのファイルは消せず、dev ではない carol は一覧も取れず入れもしない共同ディレクトリ /srv/team を、root として作り上げよ。グループと mode の両方を考える必要がある。",
+    "allowedCommands": ["pwd", "ls", "cd", "cat", "mkdir", "touch", "rm", "rmdir", "cp", "mv", "ln", "find", "grep", "wc", "head", "tail", "sort", "uniq", "cut", "tr", "xargs", "sed", "awk", "id", "whoami", "groups", "stat", "chmod", "chown", "chgrp", "umask"],
+    "allowedFlags": {
+      "ls": ["-l"],
+      "ln": ["-s"],
+      "find": ["-name"],
+      "grep": ["-v"],
+      "wc": ["-l", "-w"],
+      "head": ["-n"],
+      "tail": ["-n"],
+      "sort": ["-r", "-n"],
+      "uniq": ["-c"],
+      "cut": ["-d", "-f"],
+      "awk": ["-F"]
+    },
+    "initialFs": [
+      { "path": "/srv", "type": "dir", "uid": 0, "gid": 0, "mode": 493 },
+      { "path": "/srv/team", "type": "dir", "uid": 0, "gid": 0, "mode": 448 },
+      { "path": "/srv/team/alice.txt", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "alice の作業\n" },
+      { "path": "/srv/team/bob.txt", "type": "file", "uid": 1001, "gid": 1001, "mode": 420, "content": "bob の作業\n" }
+    ],
+    "users": [
+      { "name": "root", "uid": 0, "gid": 0, "groups": [0] },
+      { "name": "alice", "uid": 1000, "gid": 1000, "groups": [1000, 2000] },
+      { "name": "bob", "uid": 1001, "gid": 1001, "groups": [1001, 2000] },
+      { "name": "carol", "uid": 1002, "gid": 1002, "groups": [1002] }
+    ],
+    "currentUser": "root",
+    "goal": {
+      "type": "ability",
+      "checks": [
+        { "user": "alice", "path": "/srv/team", "can": ["read", "write", "execute"], "cannot": [] },
+        { "user": "bob", "path": "/srv/team", "can": ["read", "write", "execute"], "cannot": [] },
+        { "user": "carol", "path": "/srv/team", "can": [], "cannot": ["read", "write", "execute"] },
+        { "user": "alice", "path": "/srv/team/alice.txt", "can": ["delete"], "cannot": [] },
+        { "user": "bob", "path": "/srv/team/alice.txt", "can": [], "cannot": ["delete"] },
+        { "user": "alice", "path": "/srv/team/bob.txt", "can": [], "cannot": ["delete"] }
+      ]
+    },
+    "solution": "chgrp 2000 /srv/team\nchmod 1770 /srv/team"
   }
 ]
