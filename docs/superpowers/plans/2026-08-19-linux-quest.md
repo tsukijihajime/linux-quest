@@ -1055,7 +1055,7 @@ checkExecutable(state: KernelState, path: string): boolean
 
 ```ts
 import { describe, expect, it } from 'vitest'
-import { buildFileSystem } from '../../src/kernel/vfs'
+import { buildFileSystem, updateInode } from '../../src/kernel/vfs'
 import {
   changeDirectory,
   changeGroup,
@@ -1083,13 +1083,23 @@ const alice: User = { name: 'alice', uid: 1000, gid: 1000, groups: [1000] }
 const bob: User = { name: 'bob', uid: 1001, gid: 1001, groups: [1001] }
 const root: User = { name: 'root', uid: 0, gid: 0, groups: [0] }
 
+/**
+ * ルート（inode 1）は buildFileSystem 経由だと root 所有・0o755 になる
+ * （実 Unix と同じ既定値。vfs.ts の createFileSystem が決める）。
+ * これは正しい挙動だが、alice を currentUser とする単体テストの大半は
+ * 「ルート直下に新規作成できるか」自体を検証したいわけではないので、
+ * ルートを世界書き込み可能にしてテストの本題に集中できるようにする。
+ * ルート自身の権限を検証したいテストは、必要な mode を明示的に entries で
+ * 別のディレクトリとして用意すること。
+ */
 function stateWith(
   entries: Parameters<typeof buildFileSystem>[0],
   currentUser = alice,
   cwd = '/',
 ): KernelState {
+  const fs = updateInode(buildFileSystem(entries), 1, { mode: 0o777 })
   return {
-    fs: buildFileSystem(entries),
+    fs,
     cwd,
     users: [alice, bob, root],
     currentUser: currentUser.uid,
@@ -2152,13 +2162,18 @@ Expected: PASS — `glob.test.ts` の全件が緑
 ```ts
 import { describe, expect, it } from 'vitest'
 import { createShell, execLine } from '../../src/kernel/shell'
-import { buildFileSystem } from '../../src/kernel/vfs'
+import { buildFileSystem, updateInode } from '../../src/kernel/vfs'
 import type { CommandFn, KernelState } from '../../src/kernel/types'
 
 const alice = { name: 'alice', uid: 1000, gid: 1000, groups: [1000] }
 
+// ルートは既定で root 所有・0o755 になる（vfs.ts の createFileSystem）。
+// alice を currentUser とするテストでリダイレクト（> out.txt）がルート直下への
+// 書き込みを試みるため、ルートの権限自体を検証する意図が無い限り世界書き込み
+// 可能にしておく。
 function stateWith(entries: Parameters<typeof buildFileSystem>[0], cwd = '/'): KernelState {
-  return { fs: buildFileSystem(entries), cwd, users: [alice], currentUser: 1000, umask: 0o022 }
+  const fs = updateInode(buildFileSystem(entries), 1, { mode: 0o777 })
+  return { fs, cwd, users: [alice], currentUser: 1000, umask: 0o022 }
 }
 
 /** テスト専用のダミーコマンド群 */
@@ -2713,13 +2728,16 @@ git commit -m "コマンド共通ヘルパーと pwd/ls/cd/cat を追加"
 import { describe, expect, it } from 'vitest'
 import { cp, find, ln, mkdir, mv, rm, rmdir, touch } from '../../../src/kernel/commands/fsops'
 import { readFile, statPath } from '../../../src/kernel/syscall'
-import { buildFileSystem } from '../../../src/kernel/vfs'
+import { buildFileSystem, updateInode } from '../../../src/kernel/vfs'
 import type { KernelState } from '../../../src/kernel/types'
 
 const alice = { name: 'alice', uid: 1000, gid: 1000, groups: [1000] }
 
+// mkdir/touch/cp/mv/ln はルート直下に新規エントリを作るテストを含むため、
+// ルート（root 所有・既定 0o755）を世界書き込み可能にしてテストの本題に集中する。
 function stateWith(entries: Parameters<typeof buildFileSystem>[0], cwd = '/'): KernelState {
-  return { fs: buildFileSystem(entries), cwd, users: [alice], currentUser: 1000, umask: 0o022 }
+  const fs = updateInode(buildFileSystem(entries), 1, { mode: 0o777 })
+  return { fs, cwd, users: [alice], currentUser: 1000, umask: 0o022 }
 }
 
 describe('mkdir', () => {
@@ -3297,13 +3315,16 @@ import { describe, expect, it } from 'vitest'
 import { awk, cut, makeXargs, sed, tr } from '../../../src/kernel/commands/text2'
 import { touch } from '../../../src/kernel/commands/fsops'
 import { readFile } from '../../../src/kernel/syscall'
-import { buildFileSystem } from '../../../src/kernel/vfs'
+import { buildFileSystem, updateInode } from '../../../src/kernel/vfs'
 import type { CommandFn, KernelState } from '../../../src/kernel/types'
 
 const alice = { name: 'alice', uid: 1000, gid: 1000, groups: [1000] }
 
+// xargs 経由の touch がルート直下に新規ファイルを作るテストがあるため、
+// ルートを世界書き込み可能にする（root 所有の既定 0o755 では alice が書けない）。
 function stateWith(): KernelState {
-  return { fs: buildFileSystem([]), cwd: '/', users: [alice], currentUser: 1000, umask: 0o022 }
+  const fs = updateInode(buildFileSystem([]), 1, { mode: 0o777 })
+  return { fs, cwd: '/', users: [alice], currentUser: 1000, umask: 0o022 }
 }
 
 describe('cut', () => {
@@ -4646,7 +4667,7 @@ Expected: PASS
 ```ts
 import { describe, expect, it } from 'vitest'
 import { completeInput, runLine, startSession, starsOfClear } from '../../src/game/session'
-import { buildFileSystem } from '../../src/kernel/vfs'
+import { buildFileSystem, updateInode } from '../../src/kernel/vfs'
 import type { LoadedStage } from '../../src/stages/types'
 
 const alice = { name: 'alice', uid: 1000, gid: 1000, groups: [1000] }
@@ -4656,6 +4677,12 @@ const bob = { name: 'bob', uid: 1001, gid: 1001, groups: [1001] }
  * initialFs を渡せば initialState は自動でそこから組み立てる
  * （initialFs と initialState が食い違う値を個別に指定できないようにするため、
  * overrides の展開より後にこの 2 つを確定させる）。
+ *
+ * ルート（inode 1）は buildFileSystem 経由だと root 所有・0o755 になる
+ * （実 Unix と同じ既定値）。`rm /a.txt` のようにルート直下への削除・作成を
+ * 試すテストが alice の権限で失敗しないよう、世界書き込み可能にしておく。
+ * ability ゴールでルート自体の権限を検証したいテストは、initialFs で
+ * 別のディレクトリの mode を明示的に指定すること。
  */
 function stage(overrides: Partial<Omit<LoadedStage, 'initialFs' | 'initialState'>> & { initialFs?: LoadedStage['initialFs'] }): LoadedStage {
   const defaultFs = [
@@ -4663,6 +4690,7 @@ function stage(overrides: Partial<Omit<LoadedStage, 'initialFs' | 'initialState'
   ]
   const users = overrides.users ?? [alice, bob]
   const initialFs = overrides.initialFs ?? defaultFs
+  const fs = updateInode(buildFileSystem(initialFs), 1, { mode: 0o777 })
 
   return {
     id: 's1',
@@ -4677,7 +4705,7 @@ function stage(overrides: Partial<Omit<LoadedStage, 'initialFs' | 'initialState'
     par: 1,
     ...overrides,
     initialFs,
-    initialState: { fs: buildFileSystem(initialFs), cwd: '/', users, currentUser: 1000, umask: 0o022 },
+    initialState: { fs, cwd: '/', users, currentUser: 1000, umask: 0o022 },
   }
 }
 
@@ -5774,6 +5802,28 @@ player が ☆☆☆ を取るという逆転が起きる。
 | `0o111` | 73 | 全員に実行ビットだけ |
 | `0o1777` | 1023 | sticky bit 付きの `/tmp` 相当（rwxrwxrwt） |
 
+### ルート（`/`）は既定で root 所有・`0o755` になる
+
+`buildFileSystem` はルートを常に `{ uid: 0, gid: 0, mode: 0o755 }` として作る
+（Task 2 で確定済み。実 Unix と同じ既定値）。**これは初期状態の宣言（`initialFs`）
+そのものには影響しない** — `buildFileSystem` は権限チェックをせず、
+どんな所有者・mode のファイルでも無条件に配置できる。影響するのは
+**`solution` を実際に実行する場面**である。`alice` がルート直下に新規作成
+（`touch /x`、`cat ... > /x` 等）や削除（`rm /x`）をしようとすると、
+ルートの `0o755` では他ユーザーに書き込み権が無いため失敗する。
+
+**ステージ作成時は、新規作成・削除・書き込みを伴う `solution` の起点として、
+必ず `currentUser` が書き込める作業ディレクトリ（`/home/alice` 等）を
+`initialFs` に用意すること。** ルート直下だけで完結させようとすると、
+「想定解を再生したら EACCES で失敗する」という形で solvability テストに
+現れる。実際に例 2（ステージ 7）はこの失敗を最初に踏んでから直した例である。
+
+（Task 4〜13 の kernel・コマンドの単体テストがルートを世界書き込み可能に
+書き換えているのは、個々の syscall やコマンドを他の権限の壁に邪魔されず
+検証するための、テストに限った割り切りである。ステージデータでは
+絶対に真似しないこと——ルートの権限を緩めると、このゲームの主題である
+権限モデルそのものが骨抜きになる。）
+
 **Files:**
 - Modify: `src/stages/stages.json`（Task 14 の仮データを置き換える）
 - Test: `tests/stages/solvability.test.ts`
@@ -5900,24 +5950,44 @@ par の最小性に違反する。** 実際にステージを書くときは、`
   "allowedCommands": ["pwd", "ls", "cd", "cat", "mkdir", "touch", "rm", "rmdir", "cp", "mv", "ln", "find"],
   "allowedFlags": { "ln": ["-s"] },
   "initialFs": [
-    { "path": "/data.txt", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "42\n" }
+    { "path": "/home", "type": "dir", "uid": 0, "gid": 0, "mode": 493 },
+    { "path": "/home/alice", "type": "dir", "uid": 1000, "gid": 1000, "mode": 493 },
+    { "path": "/home/alice/data.txt", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "42\n" }
   ],
   "users": [{ "name": "alice", "uid": 1000, "gid": 1000, "groups": [1000] }],
   "currentUser": "alice",
   "goal": { "type": "fs", "expected": [
-    { "path": "/data.txt", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "42\n" },
-    { "path": "/copy.txt", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "42\n" }
+    { "path": "/home", "type": "dir", "uid": 0, "gid": 0, "mode": 493 },
+    { "path": "/home/alice", "type": "dir", "uid": 1000, "gid": 1000, "mode": 493 },
+    { "path": "/home/alice/data.txt", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "42\n" },
+    { "path": "/home/alice/copy.txt", "type": "file", "uid": 1000, "gid": 1000, "mode": 420, "content": "42\n" }
   ] },
-  "solution": "cat /data.txt > /copy.txt"
+  "solution": "cd /home/alice\ncat data.txt > copy.txt"
 }
 ```
 
-`cat /data.txt > /copy.txt` は 1 コマンド（par 1）。同じ結果を
-`cp /data.txt /copy.txt` でも 1 コマンドで達成できてしまう（`cp` は
-前のステージで既に解禁済みのため）。これは 5.2 節の「望ましい」基準の
-範囲内（同コストの回避経路）であり欠陥ではないが、テストに記録すること。
-このステージの本題であるパイプ自体を要求するには、複数行のフィルタリングが
-要る `expected` にするなど、実際の設計では単純なコピーより複雑にする必要がある
+**この例は、ステージデータ作成時に注意すべき点を示すために意図的に
+「一度失敗した形」から直したものである。** 最初の草案は `/data.txt` と
+`/copy.txt` をルート直下に置いていたが、`buildFileSystem` は初期状態を
+無条件に組み立てる（権限チェックをしない）一方、**`solution` の実行時は
+本物の権限判定を通る。** ルート（`/`）は既定で `root` 所有・`0o755` になるため、
+`cat ... > /copy.txt` は alice の権限では新規作成できず失敗する。
+これは kernel のバグではなく、実 Unix と同じ正しい挙動である。
+**ステージ作成時は、alice が書き込める作業ディレクトリ（`/home/alice` 等）を
+必ず `initialFs` に含め、新規作成や削除を伴う `solution` はそこを起点にすること。**
+（Task 4〜13 の単体テストがルートを世界書き込み可能にしているのは、
+個々の syscall・コマンドを他の権限の壁に邪魔されず検証するための
+テスト専用の割り切りであり、実際のステージデータには適用しない。
+ステージのルート権限をテストと同じように緩めると、この節の主題である
+権限モデルそのものが骨抜きになる。）
+
+`cd /home/alice\ncat data.txt > copy.txt` は 2 コマンド（par 2）。
+同じ結果を `cp data.txt copy.txt`（`cd` の後に 1 コマンド、計 2 コマンド）
+でも達成できてしまう（`cp` は前のステージで既に解禁済みのため）。
+これは 5.2 節の「望ましい」基準の範囲内（同コストの回避経路）であり
+欠陥ではないが、テストに記録すること。このステージの本題であるパイプ
+自体を要求するには、複数行のフィルタリングが要る `expected` にするなど、
+実際の設計では単純なコピーより複雑にする必要がある
 （この JSON も書式のみを示す簡略例であり、そのままでは教材として弱い）。
 
 ### 例 3: ステージ 18（ディレクトリの `x` は通過権、ability ゴール）

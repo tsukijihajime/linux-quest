@@ -1,0 +1,329 @@
+import { describe, expect, it } from 'vitest'
+import { buildFileSystem } from '../../src/kernel/vfs'
+import {
+  changeDirectory,
+  changeGroup,
+  changeMode,
+  changeOwner,
+  checkExecutable,
+  copyFile,
+  createFile,
+  hardLink,
+  listDir,
+  makeDir,
+  readFile,
+  removeDir,
+  removeFile,
+  renamePath,
+  resolvePath,
+  statPath,
+  symLink,
+  writeFile,
+} from '../../src/kernel/syscall'
+import type { KernelState, User } from '../../src/kernel/types'
+import { SyscallError } from '../../src/kernel/types'
+
+const alice: User = { name: 'alice', uid: 1000, gid: 1000, groups: [1000] }
+const bob: User = { name: 'bob', uid: 1001, gid: 1001, groups: [1001] }
+const root: User = { name: 'root', uid: 0, gid: 0, groups: [0] }
+
+function stateWith(
+  entries: Parameters<typeof buildFileSystem>[0],
+  currentUser = alice,
+  cwd = '/',
+): KernelState {
+  return {
+    fs: buildFileSystem(entries),
+    cwd,
+    users: [alice, bob, root],
+    currentUser: currentUser.uid,
+    umask: 0o022,
+  }
+}
+
+describe('パス解決: x と r の使い分け', () => {
+  it('中間ディレクトリに x があれば r が無くても最終ファイルを開ける', () => {
+    const state = stateWith([
+      { path: '/secret', type: 'dir', uid: 1001, gid: 1001, mode: 0o111 }, // r 無し x あり
+      { path: '/secret/a.txt', type: 'file', uid: 1001, gid: 1001, mode: 0o644 },
+    ])
+    expect(readFile(state, '/secret/a.txt')).toBe('')
+  })
+
+  it('中間ディレクトリに x が無ければ、r があっても ENOENT になる', () => {
+    const state = stateWith([
+      { path: '/secret', type: 'dir', uid: 1001, gid: 1001, mode: 0o444 }, // r あり x 無し
+      { path: '/secret/a.txt', type: 'file', uid: 1001, gid: 1001, mode: 0o644 },
+    ])
+    expect(() => readFile(state, '/secret/a.txt')).toThrow(SyscallError)
+    try {
+      readFile(state, '/secret/a.txt')
+    } catch (e) {
+      expect((e as SyscallError).code).toBe('ENOENT')
+    }
+  })
+
+  it('r が無いディレクトリでも ls は失敗する（列挙には r が要る）', () => {
+    const state = stateWith([{ path: '/secret', type: 'dir', uid: 1001, gid: 1001, mode: 0o111 }])
+    expect(() => listDir(state, '/secret')).toThrow(SyscallError)
+  })
+})
+
+describe('symlink', () => {
+  it('symlink は読み書きで透過的に対象を指す', () => {
+    const state = stateWith([
+      { path: '/a.txt', type: 'file', uid: 1000, gid: 1000, mode: 0o644, content: 'hello' },
+      { path: '/link', type: 'symlink', uid: 1000, gid: 1000, mode: 0o777, target: '/a.txt' },
+    ])
+    expect(readFile(state, '/link')).toBe('hello')
+    const state2 = writeFile(state, '/link', 'bye', 'overwrite')
+    expect(readFile(state2, '/a.txt')).toBe('bye')
+  })
+
+  it('ls は symlink 自身を辿らず種別として表示する', () => {
+    const state = stateWith([
+      { path: '/a.txt', type: 'file', uid: 1000, gid: 1000, mode: 0o644 },
+      { path: '/link', type: 'symlink', uid: 1000, gid: 1000, mode: 0o777, target: '/a.txt' },
+    ])
+    const entries = listDir(state, '/')
+    const link = entries.find((e) => e.name === 'link')
+    expect(link?.entry.type).toBe('symlink')
+    expect(link?.entry.target).toBe('/a.txt')
+  })
+
+  it('rm は symlink 自身を消し、対象は残す', () => {
+    const state = stateWith([
+      { path: '/a.txt', type: 'file', uid: 1000, gid: 1000, mode: 0o644, content: 'x' },
+      { path: '/link', type: 'symlink', uid: 1000, gid: 1000, mode: 0o777, target: '/a.txt' },
+    ])
+    const state2 = removeFile(state, '/link')
+    expect(readFile(state2, '/a.txt')).toBe('x')
+    expect(() => statPath(state2, '/link')).toThrow(SyscallError)
+  })
+
+  it('循環した symlink は ELOOP になる', () => {
+    const state = stateWith([
+      { path: '/a', type: 'symlink', uid: 1000, gid: 1000, mode: 0o777, target: '/b' },
+      { path: '/b', type: 'symlink', uid: 1000, gid: 1000, mode: 0o777, target: '/a' },
+    ])
+    try {
+      readFile(state, '/a')
+      throw new Error('ELOOP を期待した')
+    } catch (e) {
+      expect((e as SyscallError).code).toBe('ELOOP')
+    }
+  })
+})
+
+describe('削除は親ディレクトリの w + x で決まる', () => {
+  it('ファイル自身に書き込み権が無くても、親ディレクトリに書き込み権があれば削除できる', () => {
+    const state = stateWith([
+      { path: '/dir', type: 'dir', uid: 1000, gid: 1000, mode: 0o755 },
+      { path: '/dir/readonly.txt', type: 'file', uid: 1000, gid: 1000, mode: 0o444 },
+    ])
+    const state2 = removeFile(state, '/dir/readonly.txt')
+    expect(() => statPath(state2, '/dir/readonly.txt')).toThrow(SyscallError)
+  })
+
+  it('ファイルが書き込み可能でも、親ディレクトリに書き込み権が無ければ削除できない', () => {
+    const state = stateWith([
+      { path: '/dir', type: 'dir', uid: 1000, gid: 1000, mode: 0o555 },
+      { path: '/dir/writable.txt', type: 'file', uid: 1000, gid: 1000, mode: 0o666 },
+    ])
+    expect(() => removeFile(state, '/dir/writable.txt')).toThrow(SyscallError)
+  })
+})
+
+describe('sticky bit', () => {
+  it('sticky なディレクトリでは、書き込み権があっても他人のファイルは消せない', () => {
+    const state = stateWith(
+      [
+        { path: '/tmp', type: 'dir', uid: 0, gid: 0, mode: 0o1777 },
+        { path: '/tmp/bob.txt', type: 'file', uid: 1001, gid: 1001, mode: 0o644 },
+      ],
+      alice,
+    )
+    expect(() => removeFile(state, '/tmp/bob.txt')).toThrow(SyscallError)
+  })
+
+  it('sticky なディレクトリでも自分のファイルは消せる', () => {
+    const state = stateWith(
+      [
+        { path: '/tmp', type: 'dir', uid: 0, gid: 0, mode: 0o1777 },
+        { path: '/tmp/alice.txt', type: 'file', uid: 1000, gid: 1000, mode: 0o644 },
+      ],
+      alice,
+    )
+    const state2 = removeFile(state, '/tmp/alice.txt')
+    expect(() => statPath(state2, '/tmp/alice.txt')).toThrow(SyscallError)
+  })
+
+  it('root は sticky でも他人のファイルを消せる', () => {
+    const state = stateWith(
+      [
+        { path: '/tmp', type: 'dir', uid: 0, gid: 0, mode: 0o1777 },
+        { path: '/tmp/bob.txt', type: 'file', uid: 1001, gid: 1001, mode: 0o644 },
+      ],
+      root,
+    )
+    expect(() => removeFile(state, '/tmp/bob.txt')).not.toThrow()
+  })
+})
+
+describe('chmod / chown / chgrp の権限差', () => {
+  it('chmod は所有者本人ができる', () => {
+    const state = stateWith([{ path: '/a.txt', type: 'file', uid: 1000, gid: 1000, mode: 0o644 }])
+    const state2 = changeMode(state, '/a.txt', 0o600)
+    expect(statPath(state2, '/a.txt').mode).toBe(0o600)
+  })
+
+  it('chmod は所有者以外はできない', () => {
+    const state = stateWith([{ path: '/a.txt', type: 'file', uid: 1001, gid: 1001, mode: 0o644 }])
+    expect(() => changeMode(state, '/a.txt', 0o600)).toThrow(SyscallError)
+  })
+
+  it('chgrp は所有者なら自分が所属するグループへ変更できる', () => {
+    const state = stateWith([{ path: '/a.txt', type: 'file', uid: 1000, gid: 9999, mode: 0o644 }])
+    const state2 = changeGroup(state, '/a.txt', 1000)
+    expect(statPath(state2, '/a.txt').gid).toBe(1000)
+  })
+
+  it('chgrp は所有者でも所属していないグループへは変更できない', () => {
+    const state = stateWith([{ path: '/a.txt', type: 'file', uid: 1000, gid: 1000, mode: 0o644 }])
+    expect(() => changeGroup(state, '/a.txt', 1001)).toThrow(SyscallError)
+  })
+
+  it('chown は所有者本人でもできない', () => {
+    const state = stateWith([{ path: '/a.txt', type: 'file', uid: 1000, gid: 1000, mode: 0o644 }])
+    expect(() => changeOwner(state, '/a.txt', 1001)).toThrow(SyscallError)
+  })
+
+  it('chown は root ならできる', () => {
+    const state = stateWith([{ path: '/a.txt', type: 'file', uid: 1000, gid: 1000, mode: 0o644 }], root)
+    const state2 = changeOwner(state, '/a.txt', 1001)
+    expect(statPath(state2, '/a.txt').uid).toBe(1001)
+  })
+})
+
+describe('ハードリンクとシンボリックリンクの違い', () => {
+  it('ln は同じ inode を指す名前を増やす', () => {
+    const state = stateWith([{ path: '/a.txt', type: 'file', uid: 1000, gid: 1000, mode: 0o644, content: 'x' }])
+    const state2 = hardLink(state, '/a.txt', '/b.txt')
+    expect(resolvePath(state2, '/a.txt').inodeNumber).toBe(resolvePath(state2, '/b.txt').inodeNumber)
+  })
+
+  it('cp 相当（別 inode に同内容をコピー）は inode が別になる', () => {
+    const state = stateWith([{ path: '/a.txt', type: 'file', uid: 1000, gid: 1000, mode: 0o644, content: 'x' }])
+    const state2 = createFile(state, '/b.txt')
+    const state3 = writeFile(state2, '/b.txt', 'x', 'overwrite')
+    expect(resolvePath(state3, '/a.txt').inodeNumber).not.toBe(resolvePath(state3, '/b.txt').inodeNumber)
+  })
+})
+
+describe('umask', () => {
+  it('新規ファイルは 666 から umask を引いた mode になる', () => {
+    const state = stateWith([])
+    const state2 = createFile(state, '/a.txt')
+    expect(statPath(state2, '/a.txt').mode).toBe(0o644) // 666 & ~022
+  })
+
+  it('新規ディレクトリは 777 から umask を引いた mode になる', () => {
+    const state = stateWith([])
+    const state2 = makeDir(state, '/d')
+    expect(statPath(state2, '/d').mode).toBe(0o755) // 777 & ~022
+  })
+})
+
+describe('renamePath', () => {
+  it('移動先の親ディレクトリに書き込み権が無ければ失敗する', () => {
+    const state = stateWith([
+      { path: '/src.txt', type: 'file', uid: 1000, gid: 1000, mode: 0o644 },
+      { path: '/dst', type: 'dir', uid: 1001, gid: 1001, mode: 0o555 },
+    ])
+    expect(() => renamePath(state, '/src.txt', '/dst/x.txt')).toThrow(SyscallError)
+  })
+})
+
+describe('rmdir', () => {
+  it('空でないディレクトリは削除できない', () => {
+    const state = stateWith([
+      { path: '/d', type: 'dir', uid: 1000, gid: 1000, mode: 0o755 },
+      { path: '/d/a.txt', type: 'file', uid: 1000, gid: 1000, mode: 0o644 },
+    ])
+    expect(() => removeDir(state, '/d')).toThrow(SyscallError)
+  })
+})
+
+describe('changeDirectory', () => {
+  it('通過できても対象自身に x が無ければ入れない', () => {
+    // 親 / には x があるので resolvePath 自体は通るが、/locked 自身の x が無い
+    const state = stateWith([{ path: '/locked', type: 'dir', uid: 1001, gid: 1001, mode: 0o644 }])
+    expect(() => changeDirectory(state, '/locked')).toThrow(SyscallError)
+  })
+
+  it('x があれば cwd を更新する', () => {
+    const state = stateWith([{ path: '/open', type: 'dir', uid: 1000, gid: 1000, mode: 0o755 }])
+    const state2 = changeDirectory(state, '/open')
+    expect(state2.cwd).toBe('/open')
+  })
+})
+
+describe('copyFile', () => {
+  it('別 inode に同じ内容をコピーする', () => {
+    const state = stateWith([{ path: '/a.txt', type: 'file', uid: 1000, gid: 1000, mode: 0o600, content: 'x' }])
+    const state2 = copyFile(state, '/a.txt', '/b.txt')
+    expect(resolvePath(state2, '/a.txt').inodeNumber).not.toBe(resolvePath(state2, '/b.txt').inodeNumber)
+    expect(readFile(state2, '/b.txt')).toBe('x')
+  })
+
+  it('umask ではなくコピー元の mode をそのまま引き継ぐ', () => {
+    const state = stateWith([{ path: '/a.txt', type: 'file', uid: 1000, gid: 1000, mode: 0o600, content: 'x' }])
+    const state2 = copyFile(state, '/a.txt', '/b.txt')
+    expect(statPath(state2, '/b.txt').mode).toBe(0o600)
+  })
+
+  it('コピー先の所有者はコピーを実行したユーザーになる', () => {
+    const state = stateWith(
+      [{ path: '/a.txt', type: 'file', uid: 1001, gid: 1001, mode: 0o644, content: 'x' }],
+      alice,
+    )
+    const state2 = copyFile(state, '/a.txt', '/b.txt')
+    expect(statPath(state2, '/b.txt').uid).toBe(1000)
+  })
+})
+
+describe('checkExecutable', () => {
+  it('実行ビットが立っているファイルは true', () => {
+    const state = stateWith([{ path: '/a.sh', type: 'file', uid: 1000, gid: 1000, mode: 0o744 }])
+    expect(checkExecutable(state, '/a.sh')).toBe(true)
+  })
+
+  it('実行ビットが無いファイルは false', () => {
+    const state = stateWith([{ path: '/a.sh', type: 'file', uid: 1000, gid: 1000, mode: 0o644 }])
+    expect(checkExecutable(state, '/a.sh')).toBe(false)
+  })
+
+  it('中間ディレクトリに x が無ければ false（例外にはしない）', () => {
+    const state = stateWith([
+      { path: '/locked', type: 'dir', uid: 1001, gid: 1001, mode: 0o644 },
+      { path: '/locked/a.sh', type: 'file', uid: 1001, gid: 1001, mode: 0o755 },
+    ])
+    expect(checkExecutable(state, '/locked/a.sh')).toBe(false)
+  })
+
+  it('ディレクトリは changeDirectory と同じ基準で判定する', () => {
+    const state = stateWith([{ path: '/d', type: 'dir', uid: 1000, gid: 1000, mode: 0o755 }])
+    expect(checkExecutable(state, '/d')).toBe(true)
+  })
+})
+
+describe('symlink の作成', () => {
+  it('相対パスの target はリンクの位置基準で絶対パスに変換する', () => {
+    const state = stateWith([
+      { path: '/a', type: 'dir', uid: 1000, gid: 1000, mode: 0o755 },
+      { path: '/a/target.txt', type: 'file', uid: 1000, gid: 1000, mode: 0o644, content: 'x' },
+    ])
+    const state2 = symLink(state, 'target.txt', '/a/link')
+    expect(readFile(state2, '/a/link')).toBe('x')
+  })
+})
