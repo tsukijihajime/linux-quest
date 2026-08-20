@@ -11,7 +11,7 @@ body { background: var(--bg); color: var(--fg); font-family: monospace; }
 .game { display: flex; flex-direction: column; height: 100vh; padding: 1rem; box-sizing: border-box; }
 .hud-top { margin-bottom: 0.5rem; }
 .stage-title { font-weight: bold; color: var(--accent); }
-.lesson { color: var(--dim); font-size: 0.9em; }
+.lesson { color: var(--fg); font-size: 0.9em; }
 .allowed { color: var(--dim); font-size: 0.85em; }
 
 .terminal { flex: 1; overflow-y: auto; display: flex; flex-direction: column; }

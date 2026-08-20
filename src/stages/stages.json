@@ -237,7 +237,7 @@
   {
     "id": "s11-xargs",
     "title": "11. まとめて渡す",
-    "lesson": "xargs は前のコマンドが出した各行を、後ろのコマンドの引数にして繰り返し実行する。build に残った .o ファイルと、tmp に残った空の作業ディレクトリ t1〜t3 を片付けよ。ファイルは rm、空のディレクトリは rmdir でしか消せない。1 つずつなら 6 コマンド、find と xargs を組み合わせれば 2 コマンドで済む。",
+    "lesson": "xargs は前のコマンドが出した各行を、後ろのコマンドの引数にして繰り返し実行する。ファイルは rm、空のディレクトリは rmdir でしか消せない。1 つずつなら 6 コマンド、find と xargs を組み合わせれば 2 コマンドで済む。build に残った .o ファイルと、tmp に残った空の作業ディレクトリ t1〜t3 を片付けよ。",
     "allowedCommands": ["pwd", "ls", "cd", "cat", "mkdir", "touch", "rm", "rmdir", "cp", "mv", "ln", "find", "grep", "wc", "head", "tail", "sort", "uniq", "cut", "tr", "xargs"],
     "allowedFlags": {
       "ln": ["-s"],
@@ -717,7 +717,7 @@
   {
     "id": "s24-shared",
     "title": "24. 共同作業場を設計する",
-    "lesson": "総合演習。dev グループの alice と bob が自由に読み書きでき、互いのファイルは消せず、dev ではない carol は一覧も取れず入れもしない共同ディレクトリ /srv/team を、root として作り上げよ。グループと mode の両方を考える必要がある。",
+    "lesson": "総合演習。グループと mode の両方を考える必要がある。dev グループの alice と bob が自由に読み書きでき、互いのファイルは消せず、dev ではない carol は一覧も取れず入れもしない共同ディレクトリ /srv/team を、root として作り上げよ。",
     "allowedCommands": ["pwd", "ls", "cd", "cat", "mkdir", "touch", "rm", "rmdir", "cp", "mv", "ln", "find", "grep", "wc", "head", "tail", "sort", "uniq", "cut", "tr", "xargs", "sed", "awk", "id", "whoami", "groups", "stat", "chmod", "chown", "chgrp", "umask"],
     "allowedFlags": {
       "ls": ["-l"],

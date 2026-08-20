@@ -10,6 +10,21 @@ export function escapeHtml(s: string): string {
     .replace(/'/g, '&#39;')
 }
 
+/**
+ * lesson は「コマンドの説明」+「今回の問題」を1つの文字列として持つ。
+ * 最後の一文（実際に解くべき問題）だけを改行で分けて表示する。
+ * 分割位置は最後から2番目の「。」の直後（＝最後の一文の先頭）。
+ * 文が1つしかない場合は分割しない。
+ */
+function lessonHtml(lesson: string): string {
+  const periods = [...lesson.matchAll(/。/g)]
+  if (periods.length < 2) return escapeHtml(lesson)
+  const splitAt = (periods[periods.length - 2].index ?? 0) + 1
+  const explanation = lesson.slice(0, splitAt)
+  const problem = lesson.slice(splitAt)
+  return `${escapeHtml(explanation)}<br>${escapeHtml(problem)}`
+}
+
 function promptString(cwd: string, username: string): string {
   return `${username}@quest:${cwd}$`
 }
@@ -70,7 +85,7 @@ export function renderPlay(container: HTMLElement, session: Session, callbacks: 
       <header class="hud-top">
         <button type="button" class="back">← 一覧へ</button>
         <div class="stage-title">${escapeHtml(session.stage.title)}</div>
-        <div class="lesson">${escapeHtml(session.stage.lesson)}</div>
+        <div class="lesson">${lessonHtml(session.stage.lesson)}</div>
         <div class="allowed">使えるコマンド: ${escapeHtml(allowed)}</div>
       </header>
       <div class="terminal">
